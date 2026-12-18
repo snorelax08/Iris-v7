@@ -121,12 +121,12 @@ const intentCases = [
   ['next', 'next'], ['next song', 'next'], ['skip this song', 'next'], ['play next', 'next'],
   ['play the next one', 'next'], ['agla gaana', 'next'], ['change the song', 'next'],
   ['previous', 'previous'], ['go back', 'previous'], ['previous song', 'previous'], ['pichla gaana', 'previous'],
-  ['volume up', 'volume_up'], ['turn it up', 'volume_up'], ['louder please', 'volume_up'], ['awaaz badhao', 'volume_up'],
+  ['volume up', 'volume_up'], ['turn it up', 'volume_up'], ['turn up the music', 'volume_up'], ['louder please', 'volume_up'], ['awaaz badhao', 'volume_up'],
   ['volume down', 'volume_down'], ['quieter', 'volume_down'], ['volume kam karo', 'volume_down'],
   ['set volume to 40', 'volume_set'], ['volume 80 percent', 'volume_set'], ['mute', 'mute'],
   ['option two', 'select_option'], ['the second one', 'select_option'], ['dusra wala', 'select_option'],
   ['wrong song', 'reject'], ['not this one', 'reject'],
-  ['play stronger by kanye west', 'play_song'], ['play turn up the music', 'play_song'],
+  ['play stronger by kanye west', 'play_song'], ['play turn up the music', 'play_song'], ['play volume up', 'play_song'],
   ['kesariya bajao', 'play_song'], ['ye tune kya kiya bajao', 'play_song'], ['can you play believer please', 'play_song'],
   ['play stop crying your heart out', 'play_song'], ['kesariya', 'play_song']
 ];

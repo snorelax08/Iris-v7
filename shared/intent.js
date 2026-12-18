@@ -478,8 +478,12 @@
     if (AMBIGUOUS_MAX.test(t)) {
       return clarify('Did you mean "volume max", or a song called Maximum?');
     }
-    const vol = volume(t);
-    if (vol) return out(vol);
+    // An explicit play request takes precedence over volume-like words in a song title
+    // (for example, "play Turn Up the Music").
+    if (!PLAY_PREFIX.test(t)) {
+      const vol = volume(t);
+      if (vol) return out(vol);
+    }
 
     // 4. Play / search verbs.
     let rest = null;
