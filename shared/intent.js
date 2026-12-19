@@ -480,7 +480,9 @@
     }
     // An explicit play request takes precedence over volume-like words in a song title
     // (for example, "play Turn Up the Music").
-    if (!PLAY_PREFIX.test(t)) {
+    // Only the literal verb "play" counts here: softer prefixes such as "i want" or
+    // "mujhe" are also used for volume requests ("i want it louder").
+    if (!/^play\s/.test(t)) {
       const vol = volume(t);
       if (vol) return out(vol);
     }

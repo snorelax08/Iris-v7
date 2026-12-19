@@ -127,6 +127,7 @@ const intentCases = [
   ['option two', 'select_option'], ['the second one', 'select_option'], ['dusra wala', 'select_option'],
   ['wrong song', 'reject'], ['not this one', 'reject'],
   ['play stronger by kanye west', 'play_song'], ['play turn up the music', 'play_song'], ['play volume up', 'play_song'],
+  ['i want it louder', 'volume_up'], ['i need volume 50', 'volume_set'], ['mujhe volume kam chahiye', 'volume_down'],
   ['kesariya bajao', 'play_song'], ['ye tune kya kiya bajao', 'play_song'], ['can you play believer please', 'play_song'],
   ['play stop crying your heart out', 'play_song'], ['kesariya', 'play_song']
 ];
