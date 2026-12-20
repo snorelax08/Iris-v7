@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — AI integration, Phase 1 (rules NLU hardening)
+
+`shared/intent.js` only (plus tests and docs); no new dependencies. Includes the volume fix from PR #2 (merged into this branch).
+
+- Commands inside chatty Hinglish are detected on a spelling-normalised copy with edge fillers and Hindi verb endings removed ("agla gaana chalao", "pause kar zara", "awaaz mute kar do", "option two select karo", "nahi doosra nahi, teesra wala"). Song queries are never rewritten.
+- New parsed intents (executed from Phase 3): `SHUFFLE_ON/OFF`, `REPEAT_TRACK/CONTEXT/OFF` (types `shuffle_on` etc.).
+- Lyric cues ("which song has the line", "whose chorus", "jisme … aata hai") are checked before verbs and preferences.
+- Artist ("some Coldplay", "thoda Lucky Ali", "Arijit ka"), pronoun artist ("uska naya gaana"), "my X playlist", "mujhe X album sunna hai", similar-to-this, replay/context references and clarifying questions for vague requests ("woh movie wala gaana").
+- Discovery: negated terms become `exclude`; primary label activity > genre > mood (mood beats the Bollywood umbrella); era/energy/acoustic/instrumental no longer turn titles into discovery ("Old Town Road", "Fast Car").
+- Eval (parser capability only): original 200 rows 189/200 intent, 195/200 type (was 118/164); held-out test split 57/67 intent, 62/67 type (was 41/55).
+
 ## Unreleased — AI integration, Phase 0 (evaluation foundation)
 
 No runtime code changed (`backend/`, `frontend/`, `shared/` untouched); no new dependencies.

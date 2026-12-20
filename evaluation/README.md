@@ -62,3 +62,14 @@ New `expected_type` values proposed for Phase 3, not implemented yet: `shuffle_o
 | all 222 rows | 123/222 (55%) | 173/222 (78%) |
 | dev split | 82/155 (53%) | 118/155 (76%) |
 | test split (held out) | 41/67 (61%) | 55/67 (82%) |
+
+## After Phase 1 (2026-12-20)
+
+| set | intent | type |
+|---|---|---|
+| original 200 rows | 189/200 | 195/200 |
+| all 222 rows | 210/222 (95%) | 217/222 (98%) |
+| dev split | 153/155 (99%) | 155/155 (100%) |
+| test split (held out) | 57/67 (85%) | 62/67 (93%) |
+
+The dev/test gap reflects rules written against dev failures. The held-out number is the honest one.

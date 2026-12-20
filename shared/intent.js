@@ -66,6 +66,37 @@
     return t.trim();
   }
 
+  // Phase 1: common Hinglish / ASR spellings of COMMAND words. Applied to a copy used
+  // only to detect commands, never to the song query, so titles are not rewritten.
+  const SPELLING = {
+    tej: 'tez', kro: 'karo', krna: 'karo', karna: 'karo', kardo: 'kar do', krdo: 'kar do',
+    musick: 'music', muzik: 'music', gana: 'gaana', gane: 'gaane', muje: 'mujhe', mujhko: 'mujhe',
+    nxt: 'next', agle: 'agla', pichle: 'pichla', pichhla: 'pichla'
+  };
+  function canonSpell(t) {
+    return t.split(' ').map(function (w) { return SPELLING[w] || w; }).join(' ');
+  }
+
+  // Phase 1: the bare command inside a chatty utterance. "Bhai, agla gaana chala do na"
+  // -> "agla gaana". Fillers are removed only at the edges (plus a few intensifiers that
+  // never carry meaning), so the anchored command regexes below stay strict.
+  const CORE_LEAD = /^(?:bhai|yaar|arre|arey|haan|han|ok|okay|actually|ab|abhi|zara|please|bas|ji|iris)\s+/;
+  const CORE_TRAIL = new RegExp('\\s+(?:' + [
+    'please', 'zara', 'na', 'yaar', 'bhai', 'abhi', 'jaldi', 'ji', 'jao', 'le jao',
+    'karo', 'kar do', 'kar dijiye', 'kar', 'do', 'chalao', 'chala do', 'chala', 'lagao', 'laga do', 'laga',
+    'bajao', 'baja do', 'play karo', 'play kar do', 'play kar', 'play', 'play it', 'select', 'choose', 'chuno'
+  ].join('|') + ')$');
+  const CORE_INNER = /\b(?:bilkul|zara|thoda sa|thodi si)\s+/g;
+  function commandCore(c) {
+    let t = c.replace(CORE_INNER, '');
+    let prev;
+    do {
+      prev = t;
+      t = t.replace(CORE_LEAD, '').replace(CORE_TRAIL, '').trim();
+    } while (t !== prev && t);
+    return t;
+  }
+
   const OBJ = '(?: (?:the |this |that |my |ye |yeh |wo |woh )?(?:song|music|track|gaana|gana|it|playback|one|audio))?';
   const re = (body) => new RegExp('^(?:' + body + ')' + OBJ + '$');
 
@@ -75,37 +106,56 @@
     'pause|stop|stop playing|stop it|hold on|hold|halt|freeze|quiet|silence|shut up|' +
       'ruko|ruk jao|ruk ja|rok do|roko|band karo|band kar do|band kar|bas karo|bas|chup|chup karo|pause karo|pause kar do'
   );
-  const PAUSE_HI = /^(gaana|gana|music|song) (band karo|band kar do|rok do|roko|pause karo|pause kar do|stop karo)$/;
+  const PAUSE_HI = /^(gaana|gana|music|song) (band karo|band kar do|rok do|roko|pause karo|pause kar do|stop karo|pause|band|stop)$/;
 
   // Checked BEFORE resume: "start again" is a restart, not a resume.
   const RESTART = re(
     'restart|start again|start over|start this again|start this song again|start the song again|start it again|' +
       'start from the beginning|start from the start|from the beginning|from start|from the top|replay|' +
-      'play that again|play it again|play this again|play the song again|' +
+      // "play that again" is PLAY_CONTEXT (replay the last track), see contextReference.
+      'play it again|play this again|play the song again|' +
       'phir se|phir se chalao|phir se bajao|dobara|dobara chalao|dobara bajao|shuru se'
   );
+  // "ye gaana dobara", "is track ko shuru se", "is gaane ko restart".
+  const RESTART_HI = /^(?:ye|yeh|is|iss)\s+(?:gaana|gaane|song|track)(?:\s+ko)?\s+(?:dobara|phir se|shuru se|restart|start from the beginning)$/;
 
   const RESUME = re(
     'resume|continue|unpause|keep playing|carry on|play|play again|start|go on|' +
-      'chalu karo|chalu kar do|chalao|wapas chalao|play karo|play kar do|resume karo'
+      'chalu karo|chalu kar do|chalao|wapas chalao|play karo|play kar do|resume karo|' +
+      'wapas gaana|gaana wapas|music wapas|chalu|phir se chalu|music phir se chalu|gaana phir se chalu|' +
+      'continue from where (?:we|i|you) left off|pick up where (?:we|i|you) left off'
   );
 
   const NEXT = re(
     'next|skip|skip this|skip it|skip that|next one|next please|play next|play the next|go next|go to next|go to the next|' +
       'next song please|change|change it|change the song|change song|another|another one|another song|one more|something else|' +
       'different song|different one|different track|' +
-      'agla|agla gaana|agla gana|agla song|next gaana|next wala|dusra gaana|doosra gaana|gaana badlo|song badlo|badlo'
+      'agla|agla gaana|agla gana|agla song|agla track|agla wala|agla wala gaana|agla wala song|next gaana|next wala|' +
+      'dusra gaana|doosra gaana|gaana badlo|song badlo|badlo'
   );
 
   const PREVIOUS = re(
     'previous|prev|back|go back|last|play previous|play the previous|previous one|play the last|go to previous|go to the previous|' +
-      'pichla|pichla gaana|pichla gana|pichhla|pichhla gaana|peeche|piche|wapas'
+      'pichla|pichla gaana|pichla gana|pichhla|pichhla gaana|peeche|piche|wapas|' +
+      'go back one|back one|go back one track|go back one song|pichla track|pichla song|pichla wala|' +
+      'pichla gaana dobara|pichla track dobara|pichla song dobara'
   );
+  // "pehle jo song chal raha tha, uspe wapas jao" (the song that was playing before).
+  const PREVIOUS_HI = /^pehle jo (?:song|gaana|track) chal raha tha(?: (?:uspe|us pe|usi pe|us par) wapas(?: chalo)?)?$/;
 
   const REJECT = /^(no|nope|not (this|that)( one)?|wrong( one| song)?|thats wrong|that is wrong|not that song|galat|galat gaana|ye nahi|yeh nahi|nahi ye|other one|the other one)$/;
+  // "no, not that song", "nahi ye wala nahi", "stop, mujhe ye nahi chahiye".
+  const REJECT_LONG = /^(?:(?:no|nope|nahi|stop)\s+)?(?:not (?:this|that)(?: one| song)?|(?:mujhe\s+)?(?:ye|yeh|isko|this)(?: wala)? nahi(?: chahiye)?|nahi (?:ye|yeh)(?: wala)?(?: nahi)?)$/;
 
-  const MUTE = /^(mute|mute it|mute the (music|song|volume)|awaaz band karo|awaz band karo)$/;
-  const UNMUTE = /^(unmute|unmute it|unmute the (music|song|volume))$/;
+  const MUTE = /^(mute|mute it|mute the (music|song|volume)|awaaz band karo|awaz band karo|(awaaz|awaz|sound|music|volume|gaana)( ko)? mute)$/;
+  const UNMUTE = /^(unmute|unmute it|unmute the (music|song|volume)|(awaaz|awaz|sound|music|volume|gaana)( ko)? unmute|(awaaz|awaz|sound|volume)( wapas)? on)$/;
+
+  // Phase 1: shuffle / repeat (parsed only; executed from Phase 3).
+  const SHUFFLE_ON = /^(shuffle|shuffle on|shuffle it|shuffle mode on|turn on shuffle|turn shuffle on|enable shuffle|shuffle chalu|shuffle on karo|shuffle the (songs|playlist|queue))$/;
+  const SHUFFLE_OFF = /^(shuffle off|turn off shuffle|turn shuffle off|disable shuffle|stop shuffling|stop shuffle|no shuffle|no more shuffle|shuffle band|shuffle hatao|shuffle mode off)$/;
+  const REPEAT_TRACK = /^(repeat|repeat it|repeat one|repeat this|repeat (this|the|ye|yeh) (song|track|gaana|one)|loop (this|the|it)( song| track)?|(ye|yeh|is|iss) (gaana|gaane|song|track)( ko)? (repeat|loop)( pe| par| mein)?( daal| laga| rakh| rakho| daalo| lagao)?( do)?)$/;
+  const REPEAT_CONTEXT = /^((repeat|loop) (the )?(whole |entire |full )?(playlist|album|queue)|repeat all|loop all|(playlist|album) (repeat|loop)( karo| pe daal do)?)$/;
+  const REPEAT_OFF = /^(repeat off|turn off repeat|stop repeating|no repeat|repeat band|repeat hatao|loop off|stop looping|turn off loop)$/;
 
   // ------------------------------------------------------------------ volume
 
@@ -134,22 +184,44 @@
   const ORDINALS = {
     one: 0, '1': 0, first: 0, pehla: 0, pehli: 0, pehle: 0, pahla: 0,
     two: 1, '2': 1, second: 1, dusra: 1, doosra: 1, dusri: 1, doosri: 1, dusre: 1,
-    three: 2, '3': 2, third: 2, teesra: 2, tisra: 2, teesri: 2, tisri: 2
+    three: 2, '3': 2, third: 2, teesra: 2, tisra: 2, teesri: 2, tisri: 2,
+    four: 3, '4': 3, fourth: 3, chautha: 3, chauthi: 3, five: 4, '5': 4, fifth: 4, paanchva: 4
   };
-  const SELECT = /^(?:play |choose |pick |select )?(?:the )?(?:option |number |choice |no )?(one|two|three|1|2|3|first|second|third|pehla|pehli|pehle|pahla|dusra|doosra|dusri|doosri|dusre|teesra|tisra|teesri|tisri)(?: one| wala| vala| waala| option| song| gaana)?$/;
+  const SELECT = /^(?:play |choose |pick |select )?(?:the )?(?:(?:option|number|choice|no) )*(one|two|three|four|five|1|2|3|4|5|first|second|third|fourth|fifth|pehla|pehli|pehle|pahla|dusra|doosra|dusri|doosri|dusre|teesra|tisra|teesri|tisri|chautha|chauthi|paanchva)(?: one| wala| vala| waala| option| song| gaana)?$/;
+  // "nahi, doosra nahi, teesra wala": a correction; the last choice wins.
+  const SELECT_CORRECTION = /^(?:no|nahi)\s+\S+(?:\s+(?:wala|vala|one))?\s+(?:nahi|not)\s+(.+)$/;
 
   // ------------------------------------------------------------------ play / search verbs
 
   const PLAY_PREFIX =
-    /^(?:play|put on|start playing|throw on|queue up|queue|i want to hear|i wanna hear|i want to listen to|i wanna listen to|let me hear|lets hear|lets listen to|play me|give me|i want|i need|mujhe|mujhko|chahiye|bajao|chalao|lagao|sunao)\s+(.+)$/;
+    /^(?:play|put on|start playing|throw on|queue up|queue|i want to hear|i wanna hear|i want to listen to|i wanna listen to|let me hear|lets hear|lets listen to|play me|give me|i want|i need|mujhe|muje|mujhko|chahiye|bajao|chalao|lagao|sunao)\s+(.+)$/;
+
+  // Phase 1: Hindi verbs left at the end after a leading prefix ("mujhe X sunna hai").
+  const REST_TRAIL = /\s+(?:sunna hai|sunni hai|sunna|sunao|suna do|chahiye|bajao|chalao|lagao|laga do|chala do|play karo|play kar do|play kar)$/;
 
   const SEARCH_PREFIX = /^(?:search for|search|look up|look for|find)\s+(.+)$/;
 
   const PLAY_SUFFIX =
-    /^(.+?)\s+(?:bajao|baja do|bajado|baja|chalao|chala do|chalado|lagao|laga do|lagado|sunao|suna do|play karo|play kar do|play kar|chalu karo|de do)$/;
+    /^(.+?)\s+(?:bajao|baja do|bajado|baja|chalao|chala do|chalado|lagao|laga do|lagado|sunao|suna do|play karo|play kar do|play kar|chalu karo|de do|bol do)$/;
 
   const LYRIC_HINT =
     /\b(song|one|track|gaana|gana) (that|which|jo|jisme|jismein|jis mein) |\blyrics?\b|\bthat goes\b|\b(song|track|gaana) (with|where|jisme) (?:the )?(lyrics?|line|words?|hook|part)\b/;
+
+  // Phase 1: stronger lyric cues, checked on the whole utterance BEFORE play verbs and
+  // discovery, so words inside a lyric ("my OLD friend") never become preferences.
+  const LYRIC_CUE = new RegExp([
+    '\\bwhich (?:song|track|gaana) has\\b',
+    '\\b(?:song|one|track|gaana) (?:that|which) (?:goes|says|sings|has)\\b',
+    '\\bwhose (?:chorus|hook|lyrics?|line|words)\\b',
+    '\\b(?:one|song|track) where (?:the )?(?:singer|he|she|they) (?:says|sings|goes)\\b',
+    '\\b(?:that|the|woh|wo|old) (?:\\w+ )?(?:song|gaana|track) with\\b',
+    '\\b(?:jisme|jismein|jis mein)\\b',
+    '\\bgaane ka naam\\b',
+    '\\bnaam (?:kya hai|yaad nahi)\\b',
+    '\\bse shuru hota hai\\b',
+    '\\bgoes (?:something )?like\\b',
+    '\\bjo .+ bolta hai\\b'
+  ].join('|'));
 
   // "play X on" ("put something romantic on") — verb sandwich.
   const PUT_ON = /^(?:put|throw|stick)\s+(.+?)\s+on$/;
@@ -220,14 +292,16 @@
       folk: { label: 'Folk', terms: ['folk', 'sufi'] },
       ghazal: { label: 'Ghazal', terms: ['ghazal', 'ghazals'] },
       qawwali: { label: 'Qawwali', terms: ['qawwali', 'qawali'] },
-      kpop: { label: 'K-Pop', terms: ['k pop', 'kpop'] }
+      kpop: { label: 'K-Pop', terms: ['k pop', 'kpop'] },
+      acoustic: { label: 'Acoustic', terms: ['acoustic', 'unplugged'] },
+      instrumental: { label: 'Instrumental', terms: ['instrumental', 'piano', 'no vocals'] }
     },
     activity: {
       workout: { label: 'Workout', terms: ['gym', 'workout', 'work out', 'exercise', 'running', 'training', 'kasrat', 'lifting'] },
       study: { label: 'Study', terms: ['study', 'studying', 'focus', 'concentration', 'concentrate', 'coding', 'office', 'padhai', 'exam'] },
       drive: { label: 'Drive', terms: ['long drive', 'road trip', 'night drive', 'driving', 'drive'] },
       party: { label: 'Party', terms: ['party', 'parties', 'club', 'celebration', 'shaadi', 'baraat', 'dance party'] },
-      sleep: { label: 'Sleep', terms: ['sleep', 'sleeping', 'sleepy', 'bedtime', 'lullaby', 'sona'] },
+      sleep: { label: 'Sleep', terms: ['sleep', 'sleeping', 'sleepy', 'bedtime', 'lullaby', 'sona', 'sone se pehle', 'sone ke liye', 'neend'] },
       cooking: { label: 'Cooking', terms: ['cooking', 'kitchen', 'dinner music'] }
     },
     language: {
@@ -256,8 +330,8 @@
       latest: { label: 'Latest', terms: ['latest', 'newest', 'recent', 'fresh', 'naya', 'nayi', 'naye'] }
     },
     energy: {
-      slow: { label: 'Slow', terms: ['slower', 'slow', 'dheere', 'dheema', 'dheemi'] },
-      upbeat: { label: 'Upbeat', terms: ['upbeat', 'up tempo', 'uptempo', 'faster'] }
+      slow: { label: 'Slow', terms: ['slower', 'slow', 'dheere', 'dheema', 'dheemi', 'soft', 'soothing'] },
+      upbeat: { label: 'Upbeat', terms: ['upbeat', 'up tempo', 'uptempo', 'faster', 'fast', 'peppy'] }
     }
   };
 
@@ -299,6 +373,8 @@
     'de', 'na', 'yaar', 'lassi', 'but', 'bhi', 'please'
   ]);
 
+  const NEGATORS = new Set(['not', 'no', 'without', 'except', 'nahi', 'bina', 'avoid']);
+
   function tokenize(text) {
     const n = norm(text);
     return n ? n.split(' ') : [];
@@ -319,6 +395,7 @@
     const labels = {};
     const matched = [];
     const used = new Array(tokens.length).fill(false);
+    const exclude = [];
 
     // Greedy longest-window match so "old school" beats "old", "lo fi" beats nothing.
     for (let size = MAX_TERM_TOKENS; size >= 1; size--) {
@@ -330,8 +407,13 @@
         const phrase = tokens.slice(i, i + size).join(' ');
         const hit = TERM_INDEX[phrase];
         if (!hit) continue;
-        // One canonical value per dimension: the first (longest) match wins.
-        if (preferences[hit.dim] === undefined) {
+        // Phase 1: a negated term ("not too sad", "not the usual Bollywood",
+        // "without rap") is an exclusion, not a preference.
+        const before = tokens.slice(Math.max(0, i - 3), i);
+        if (before.some(function (w) { return NEGATORS.has(w); })) {
+          exclude.push(hit.dim + ':' + hit.canon);
+        } else if (preferences[hit.dim] === undefined) {
+          // One canonical value per dimension: the first (longest) match wins.
           preferences[hit.dim] = hit.canon;
           labels[hit.dim] = hit.label;
         }
@@ -350,7 +432,7 @@
       residual.push(tokens[i]);
     }
 
-    return { preferences: preferences, labels: labels, terms: matched, residual: residual, marker: marker, tokens: tokens };
+    return { preferences: preferences, labels: labels, terms: matched, residual: residual, marker: marker, tokens: tokens, exclude: exclude };
   }
 
   function hasPreferences(preferences) {
@@ -362,19 +444,31 @@
    * A bare mood word ("play sad") counts; a title containing one ("Love Song")
    * does not, because "song" stays in the residual.
    */
+  const WEAK_GENRES = new Set(['acoustic', 'instrumental']);
+  function isWeak(dim, canon) {
+    return dim === 'mood' || dim === 'era' || dim === 'energy' || (dim === 'genre' && WEAK_GENRES.has(canon));
+  }
+
   function isDiscovery(pref) {
     if (!hasPreferences(pref.preferences)) return false;
     const dims = Object.keys(pref.preferences);
     if (pref.marker) return true;
     if (dims.length >= 2) return true;
-    // A genre/language/activity/era/energy word is rarely a title on its own.
-    if (dims.some(function (d) { return d !== 'mood'; })) return true;
+    // A genre/language/activity word is rarely a title on its own. Era, energy and
+    // version-like genres are weak ("Old Town Road", "Slow Dancing in the Dark",
+    // "Fast Car", "Believer acoustic") and need a marker word or an empty residual.
+    if (dims.some(function (d) { return !isWeak(d, pref.preferences[d]); })) return true;
     // Pure mood word with nothing else ("play sad", "something romantic"): residual empty.
     return pref.residual.length === 0;
   }
 
   function discoveryIntentFor(preferences) {
-    const order = ['mood', 'genre', 'activity', 'language', 'era'];
+    // Primary label when several preferences are present: activity > genre > mood
+    // (the reviewed dataset's convention, 2026-12-20). All slots are kept in `preferences`.
+    // "Bollywood" is an umbrella (Hindi film music), so a mood beats it:
+    // "nostalgic Bollywood" is mood discovery, "romantic Punjabi" is genre discovery.
+    const umbrella = preferences.genre === 'bollywood';
+    const order = umbrella ? ['activity', 'mood', 'genre', 'language', 'era'] : ['activity', 'genre', 'mood', 'language', 'era'];
     for (const dim of order) {
       if (!preferences[dim]) continue;
       if (dim === 'mood') return 'DISCOVER_BY_MOOD';
@@ -401,12 +495,19 @@
   }
 
   function control(t) {
+    if (SHUFFLE_ON.test(t)) return { type: 'shuffle_on', intent: 'SHUFFLE_ON', confidence: 0.97 };
+    if (SHUFFLE_OFF.test(t)) return { type: 'shuffle_off', intent: 'SHUFFLE_OFF', confidence: 0.97 };
+    if (REPEAT_OFF.test(t)) return { type: 'repeat_off', intent: 'REPEAT_OFF', confidence: 0.97 };
+    if (REPEAT_CONTEXT.test(t)) return { type: 'repeat_context', intent: 'REPEAT_CONTEXT', confidence: 0.96 };
+    if (REPEAT_TRACK.test(t)) return { type: 'repeat_track', intent: 'REPEAT_TRACK', confidence: 0.96 };
     if (PAUSE.test(t) || PAUSE_HI.test(t)) return { type: 'pause', intent: 'PAUSE', confidence: 0.99 };
-    if (RESTART.test(t)) return { type: 'restart', intent: 'RESTART_TRACK', confidence: 0.98 };
+    if (RESTART.test(t) || RESTART_HI.test(t)) return { type: 'restart', intent: 'RESTART_TRACK', confidence: 0.98 };
     if (NEXT.test(t)) return { type: 'next', intent: 'NEXT_TRACK', confidence: 0.97 };
-    if (PREVIOUS.test(t)) return { type: 'previous', intent: 'PREVIOUS_TRACK', confidence: 0.97 };
+    // "wapas gaana (chalao)" brings the music back (resume); bare "wapas" stays previous.
+    if (/^(?:wapas gaana|gaana wapas|music wapas)$/.test(t)) return { type: 'resume', intent: 'RESUME', confidence: 0.9 };
+    if (PREVIOUS.test(t) || PREVIOUS_HI.test(t)) return { type: 'previous', intent: 'PREVIOUS_TRACK', confidence: 0.97 };
     if (RESUME.test(t)) return { type: 'resume', intent: 'RESUME', confidence: 0.96 };
-    if (REJECT.test(t)) return { type: 'reject', intent: 'REJECT', confidence: 0.95 };
+    if (REJECT.test(t) || REJECT_LONG.test(t)) return { type: 'reject', intent: 'REJECT', confidence: 0.95 };
     if (MUTE.test(t)) return { type: 'mute', intent: 'MUTE', confidence: 0.98 };
     if (UNMUTE.test(t)) return { type: 'unmute', intent: 'UNMUTE', confidence: 0.98 };
     return null;
@@ -428,6 +529,16 @@
     const step = BIG_STEP.test(t) ? 30 : 15;
     if (VOLUME_UP.test(t)) return { type: 'volume_up', intent: 'INCREASE_VOLUME', step: step, confidence: 0.95 };
     if (VOLUME_DOWN.test(t)) return { type: 'volume_down', intent: 'DECREASE_VOLUME', step: step, confidence: 0.95 };
+    // Phase 1: a volume noun plus a direction word in a short utterance, with any filler
+    // between them ("awaaz thodi tez karo", "bhai volume zara kam kar").
+    if (t.split(' ').length <= 6 && /\b(volume|awaaz|awaz|sound)\b/.test(t) && !/\bmute\b/.test(t)) {
+      if (/\b(tez|badha\w*|zyada|up|loud|louder|high|upar|increase)\b/.test(t)) {
+        return { type: 'volume_up', intent: 'INCREASE_VOLUME', step: step, confidence: 0.9 };
+      }
+      if (/\b(kam|dheere|dheema|dheemi|down|low|lower|neeche|decrease)\b/.test(t)) {
+        return { type: 'volume_down', intent: 'DECREASE_VOLUME', step: step, confidence: 0.9 };
+      }
+    }
     return null;
   }
 
@@ -473,6 +584,28 @@
     const ctl = control(t);
     if (ctl) return out(ctl);
 
+    // 2b. Phase 1: the same commands inside chatty Hinglish ("agla gaana chalao",
+    //     "pause kar zara", "option two select karo"). Detection uses a spelling-
+    //     normalised copy with edge fillers removed; the anchored regexes stay strict,
+    //     so a title with extra words is still a song.
+    const c = canonSpell(t);
+    if (!/^play\s/.test(t)) {
+      const core = commandCore(c);
+      const corr = core.match(SELECT_CORRECTION);
+      const selCore = (corr ? corr[1] : core).match(SELECT);
+      if (selCore) {
+        return out({
+          type: 'select_option',
+          intent: 'SELECT_OPTION',
+          index: ORDINALS[selCore[1]],
+          fallbackQuery: core,
+          confidence: 0.93
+        });
+      }
+      const ctlCore = core && core !== t ? control(core) : null;
+      if (ctlCore) return out(Object.assign(ctlCore, { confidence: Math.round((ctlCore.confidence - 0.04) * 100) / 100 }));
+    }
+
     // 3. Explicit volume commands, checked BEFORE any play/implicit song reading.
     //    ("set volume to maximum" must never be a song search.)
     if (AMBIGUOUS_MAX.test(t)) {
@@ -483,8 +616,19 @@
     // Only the literal verb "play" counts here: softer prefixes such as "i want" or
     // "mujhe" are also used for volume requests ("i want it louder").
     if (!/^play\s/.test(t)) {
-      const vol = volume(t);
+      const vol = volume(t) || volume(c);
       if (vol) return out(vol);
+    }
+
+    // 3b. Lyric fragments, before any verb or preference reading.
+    if (LYRIC_CUE.test(t)) {
+      return out({
+        type: 'play_song',
+        intent: 'IDENTIFY_BY_LYRICS',
+        query: t,
+        implicit: false,
+        confidence: 0.78
+      });
     }
 
     // 4. Play / search verbs.
@@ -501,6 +645,7 @@
     }
 
     if (rest !== null) {
+      rest = rest.replace(REST_TRAIL, '').trim() || rest;
       // "play music", "play something" (no preferences) -> resume, not a song search.
       if (!search && /^(some |any )?(music|songs?|something|anything|kuch bhi|koi gaana|koi bhi gaana|kuch|koi)$/.test(rest)) {
         return out({ type: 'resume', intent: 'RESUME', confidence: 0.9 });
@@ -513,6 +658,8 @@
 
       // "play a romantic hindi song" etc.
       const pref = parsePreferences(rest);
+      const early = beforeDiscovery(rest, pref, search);
+      if (early) return early;
       if (!search && isDiscovery(pref)) {
         return discoveryResult(rest, pref, { confidence: 0.9 });
       }
@@ -549,6 +696,8 @@
     if (suf) {
       const phrase = stripPoliteness(suf[1]);
       const pref = parsePreferences(phrase);
+      const early = beforeDiscovery(phrase, pref, false);
+      if (early) return early;
       if (isDiscovery(pref)) return discoveryResult(phrase, pref, { confidence: 0.88 });
       const structured = structural(phrase, t, { search: false });
       if (structured) return structured;
@@ -566,6 +715,8 @@
 
     // 6. No verb: pure discovery/refinement or an implicit song guess.
     const pref = parsePreferences(t);
+    const early = beforeDiscovery(t, pref, false);
+    if (early) return early;
     if (isDiscovery(pref)) {
       const refine = pref.residual.length === 0;
       return discoveryResult(t, pref, { refine: refine, confidence: 0.82 });
@@ -599,6 +750,7 @@
       implicit: false,
       preferences: preferences,
       labels: pref.labels,
+      exclude: pref.exclude || [],
       references: opts.refine ? ['currentDiscovery'] : [],
       refine: !!opts.refine,
       confidence: confidence
@@ -742,26 +894,135 @@
       /^(?:songs?|tracks?|music|gaane|gana|gaana|geet)\s+(?:by|of|from)\s+(.+)$/,
       /^(.+?)\s+(?:ke|ka|ki)\s+(?:gaane|gana|gaana|song|songs|music)$/,
       /^(.+?)\s+songs?$/,
-      /^artist\s+(.+)$/
+      /^artist\s+(.+)$/,
+      // Phase 1: "something by Shreya", "some Coldplay", "thoda Lucky Ali", "Arijit ka".
+      /^(?:something|anything|kuch|koi)\s+(?:by|from)\s+(.+)$/,
+      /^(?:some|thoda|thoda sa)\s+(.+)$/,
+      /^(.+?)\s+(?:ka|ke|ki)$/
     ];
     for (const p of artistPatterns) {
       const m = phrase.match(p);
-      if (m && m[1] && m[1].trim()) {
-        return out({
-          type: 'play_song',
-          intent: search ? 'SEARCH_ARTIST' : 'PLAY_ARTIST',
-          query: m[1].trim(),
-          implicit: false,
-          entities: { artist: m[1].trim() },
-          confidence: 0.85
-        });
-      }
+      if (!m || !m[1] || !m[1].trim()) continue;
+      // "Hawayein wala song" is a title, not an artist called "Hawayein wala".
+      if (/\b(?:wala|vala|waala|wali|vali)$/.test(m[1].trim())) continue;
+      const artist = m[1].replace(ARTIST_LEAD, '').trim();
+      if (!artist) continue;
+      // A bare "<name> ka" is an artist only when short; "O Sanam Lucky Ali ka" is a
+      // title followed by its artist, which the track resolver handles.
+      if (p === artistPatterns[artistPatterns.length - 1] && artist.split(' ').length > 3) continue;
+      return out({
+        type: 'play_song',
+        intent: search ? 'SEARCH_ARTIST' : 'PLAY_ARTIST',
+        query: artist,
+        implicit: false,
+        entities: { artist: artist },
+        confidence: 0.85
+      });
     }
 
     // ---- context-only references tied to a collection noun
     const ref = contextReference(phrase, null);
     if (ref && !search) return ref;
 
+    return null;
+  }
+
+  // Leading filler before an artist name: "woh Arman Malik ka", "kuch accha sa Arijit ka".
+  const ARTIST_LEAD = /^(?:(?:woh|wo|vo|koi|kuch|yaar|thoda|thoda sa|some|accha sa|acha sa|achha sa|accha|acha|badhiya|mast)\s+)+/;
+  const PRONOUN_ARTIST = /^(his|her|their|uska|uski|uske|unka|unki|unke|iska|iski)\b/;
+  const THIS_REF = '(?:this|this one|this song|ye|yeh|isko|iske|is|isi|isse)';
+
+  /**
+   * Phase 1: readings that must win BEFORE the discovery lexicon is consulted:
+   * session references ("play that again", "a song from this album"), "similar to
+   * this", pronoun-artist requests ("uska naya gaana"), under-specified requests that
+   * need a question, "my X playlist", and "<era> <artist> ke gaane". Returns null when
+   * none apply.
+   */
+  function beforeDiscovery(phrase, pref, search) {
+    const p = cleanPhrase(phrase);
+    const ctx = function (refs, conf, extra) {
+      return out(Object.assign({ type: 'play_song', intent: 'PLAY_CONTEXT', query: p, implicit: false, references: refs, confidence: conf }, extra || {}));
+    };
+
+    if (search) return null;
+
+    // Replay the last track: "that again", "that one again", "wahi gaana dobara".
+    if (/^(?:that|that one|that song|the same song|same song|wahi|wahi gaana|wahi song)(?: (?:again|dobara|phir se|ek baar aur))(?: laga| lagao| chala| chalao)?$/.test(p)) {
+      return ctx(['lastTrack'], 0.8);
+    }
+    // A track from the current album.
+    if (/^(?:a |any |another )?(?:song|track|gaana)? ?(?:from|of|off) (?:this|the current|is|current) album$/.test(p)) {
+      return ctx(['currentAlbum'], 0.8, { entities: { collection: 'album' } });
+    }
+    // Accept the option on screen: "haan yehi wala", "yes this one, play it".
+    if (/^(?:haan |han |yes |yeah )?(?:yehi|yahi|yahi wala|yehi wala|ye wala|this one)(?: wala)?(?: play it| play karo| chala do| laga do)?$/.test(p) && /\b(?:haan|han|yes|yeah|yehi|yahi)\b/.test(p)) {
+      return ctx(['lastOptions'], 0.75);
+    }
+    // Something Iris suggested earlier: "jo abhi suggest kiya tha ...".
+    if (/\b(?:jo|that|what) (?:abhi |you |tumne |aapne )?(?:suggest|suggested|recommend|recommended)\b/.test(p)) {
+      return ctx(['lastSuggestion'], 0.7);
+    }
+
+    // Similar to what is playing: "more songs like this", "iske jaise aur gaane".
+    const simThis = new RegExp('^(?:play )?(?:more |some |something |aur )?(?:songs? |music |gaane |tracks? )?(?:like|similar to|jaise|jaisa|jaisi) ' + THIS_REF + '(?: one| song| gaana)?$');
+    const simHi = new RegExp('^' + THIS_REF + ' (?:jaise|jaisa|jaisi|jaise hi)(?: aur)?(?: gaane| songs| music| tracks| gaana)?$');
+    if (simThis.test(p) || simHi.test(p)) {
+      return out({ type: 'play_song', intent: 'DISCOVER_SIMILAR', query: p, implicit: false, references: ['currentTrack'], confidence: 0.82 });
+    }
+    // "same vibe, but choose a different singer".
+    const vibe = p.match(/^(?:same|isi) (?:vibe|type|mood|kind|feel)(?: (?:but|par|lekin) (.+))?$/);
+    if (vibe) {
+      const exclude = vibe[1] && /\b(?:different|another|dusra|doosra|alag) (?:singer|artist)\b/.test(vibe[1]) ? ['artist:current'] : [];
+      return out({ type: 'play_song', intent: 'DISCOVER_SIMILAR', query: p, implicit: false, references: ['currentDiscovery'], exclude: exclude, confidence: 0.8 });
+    }
+
+    // Pronoun artist: "his latest song", "uska naya gaana".
+    if (PRONOUN_ARTIST.test(p) && /^\S+(?: (?:latest|newest|new|recent|naya|nayi|naye|wala|vala))?(?: (?:song|track|gaana|gana|gaane|songs|album))?$/.test(p)) {
+      const isAlbum = /\balbum$/.test(p);
+      return out({
+        type: 'play_song',
+        intent: isAlbum ? 'PLAY_ALBUM' : 'PLAY_ARTIST',
+        query: p,
+        implicit: false,
+        entities: { artistRef: p.split(' ')[0], latest: !!pref.preferences.era },
+        preferences: pref.preferences,
+        references: ['currentArtist'],
+        confidence: 0.75
+      });
+    }
+
+    // Under-specified: ask instead of guessing.
+    const vague = p.match(/^(?:that|the|woh|wo|vo) (?:new|naya|nayi|latest|old|purana|purani|famous|popular|movie|film)(?: wala| vala| wali)? (?:song|gaana|gana|track|one)$/) ||
+      p.match(/^(?:new|newer|latest|old|older|other) one$/) ||
+      p.match(/^(?:that|woh|wo|vo) (?:(.+?) )?(?:song|gaana|gana|track) (?:by|from|of) (.+)$/) ||
+      p.match(/^(.+?) (?:ka|ki|ke) (?:woh|wo|vo) (?:song|gaana|gana|track)$/);
+    if (vague) {
+      return clarify('Which song do you mean?', { query: p, entities: { hint: p } });
+    }
+
+    // The user's own playlist: "my workout playlist" (not a workout discovery).
+    const mine = p.match(/^(?:my|meri|mera|apni|apna)\s+(.+?)\s+playlist$/);
+    if (mine) {
+      return out({
+        type: 'play_song', intent: 'PLAY_PLAYLIST', query: mine[1], implicit: false,
+        entities: { collection: 'playlist', title: mine[1], owner: 'me' }, confidence: 0.85
+      });
+    }
+
+    // "<era/energy> <artist> ke gaane": an artist request carrying preferences.
+    const prefDims = Object.keys(pref.preferences);
+    if (prefDims.length && prefDims.every(function (d) { return d === 'era' || d === 'energy'; }) && pref.residual.length) {
+      const rest = pref.tokens.filter(function (w, i) { return pref.terms.indexOf(w) < 0; }).join(' ');
+      const m = rest.match(/^(.+?)\s+(?:ke|ka|ki)\s+(?:gaane|gana|gaana|songs?|music)$/);
+      if (m) {
+        const artist = m[1].replace(ARTIST_LEAD, '').trim();
+        return out({
+          type: 'play_song', intent: 'PLAY_ARTIST', query: artist, implicit: false,
+          entities: { artist: artist }, preferences: pref.preferences, confidence: 0.8
+        });
+      }
+    }
     return null;
   }
 

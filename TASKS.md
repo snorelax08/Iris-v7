@@ -4,10 +4,11 @@
 
 ### Done
 - [x] Phase 0: cleaned dataset in `evaluation/`, slot columns, dev/test split, `npm run eval` with baseline regression check
+- [x] Dataset review (all 222 rows human reviewed 2026-12-20); split frozen
+- [x] Phase 1: rules NLU hardening (dev 153/155, held-out test 57/67 intent)
 
 ### Next
-- [ ] Human review of the 122 provisional rows (`annotation_status = provisional_needs_human_review`), then freeze the split
-- [ ] Phase 1: rules NLU hardening (Hinglish transport with extra words, lyrics, artists, multi-preference), tuned on `--split dev` only
+- [ ] Remaining held-out misses are compound utterances ("skip this one and keep the playlist going", "isko hatao aur koi doosra gaana lagao"): candidates for the LLM fallback
 - [ ] Phase 2: execute structured intents (artist / album / playlist contexts, restart, clarify)
 - [ ] Phase 3: verified playback + shuffle/repeat
 - [ ] Phase 4: conversational context + clarifying questions; then LLM bake-off gate, discovery, lyrics
