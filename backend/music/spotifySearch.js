@@ -4,10 +4,12 @@
 const axios = require('axios');
 
 const SEARCH_URL = 'https://api.spotify.com/v1/search';
+// Spotify capped search `limit` at 10 in Feb 2026 (larger values are rejected).
 const LIMIT = Math.max(
   1,
-  Math.min(50, parseInt(process.env.AKON_SEARCH_LIMIT || '10', 10) || 10)
+  Math.min(10, parseInt(process.env.AKON_SEARCH_LIMIT || '10', 10) || 10)
 );
+const TYPES = ['track', 'artist', 'album', 'playlist'];
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_MAX = 300;
@@ -39,16 +41,23 @@ function cacheSet(key, items) {
   }
 }
 
-async function searchTracks(
+async function searchTracks(query, getToken, opts = {}) {
+  return searchSpotify(query, 'track', getToken, opts);
+}
+
+// Phase 2: the same cached, retried search for artists, albums and playlists.
+async function searchSpotify(
   query,
+  type,
   getToken,
   { retries = 1, cacheScope = 'default' } = {}
 ) {
+  if (!TYPES.includes(type)) throw new Error(`unsupported search type: ${type}`);
   // Authenticate before checking the cache.
   const token = await getToken();
 
   // Each Spotify account gets its own market-specific search cache.
-  const cacheKey = `${cacheScope}:${query}`;
+  const cacheKey = `${cacheScope}:${type}:${query}`;
   const cached = cacheGet(cacheKey);
 
   if (cached) return cached;
@@ -57,7 +66,7 @@ async function searchTracks(
     const res = await axios.get(SEARCH_URL, {
       params: {
         q: query,
-        type: 'track',
+        type,
         limit: LIMIT,
         market: 'from_token'
       },
@@ -67,8 +76,9 @@ async function searchTracks(
       timeout: 4000
     });
 
-    const items =
-      (res.data && res.data.tracks && res.data.tracks.items) || [];
+    const bucket = res.data && res.data[type + 's'];
+    // Playlist search can contain null entries; drop them here.
+    const items = ((bucket && bucket.items) || []).filter(Boolean);
 
     cacheSet(cacheKey, items);
 
@@ -87,7 +97,7 @@ async function searchTracks(
 
       await sleep(Math.min(2000, Math.max(250, retryAfter * 1000)));
 
-      return searchTracks(query, getToken, {
+      return searchSpotify(query, type, getToken, {
         retries: retries - 1,
         cacheScope
       });
@@ -102,8 +112,27 @@ async function searchTracks(
   }
 }
 
+// Phase 2: the signed-in user's own playlists (needs the playlist-read-private scope
+// for private ones). One page of 50 is enough to match a spoken name.
+async function getMyPlaylists(getToken) {
+  const token = await getToken();
+  try {
+    const res = await axios.get('https://api.spotify.com/v1/me/playlists', {
+      params: { limit: 50 },
+      headers: { Authorization: `Bearer ${token}` },
+      timeout: 4000
+    });
+    return ((res.data && res.data.items) || []).filter(Boolean);
+  } catch (err) {
+    const status = err.response && err.response.status;
+    const error = new Error(`spotify_playlists_failed:${status || err.code || err.message}`);
+    error.status = status;
+    throw error;
+  }
+}
+
 function clearCache() {
   cache.clear();
 }
 
-module.exports = { searchTracks, clearCache };
+module.exports = { searchTracks, searchSpotify, getMyPlaylists, clearCache };

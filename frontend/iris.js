@@ -636,8 +636,9 @@
   on('akon:phase', (d) => setPhase(d.phase, d));
   on('akon:hearing', ({ text }) => { if (heard && phase === 'listening') heard.textContent = text || ''; });
   on('akon:match', ({ name }) => { response = name ? `Playing ${name}` : ''; renderCaption(); });
-  on('akon:resolved', ({ action }) => {
+  on('akon:resolved', ({ action, message }) => {
     if (action === 'choose') response = 'Which one did you mean?';
+    else if (action === 'clarify') response = message || 'Which one do you mean?';
     else if (action === 'not_found') response = 'I couldn\u2019t find that song';
     else if (action === 'error') response = 'Search failed. Try again.';
     renderCaption();

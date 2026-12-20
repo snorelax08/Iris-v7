@@ -279,6 +279,48 @@ const SpotifyController = (() => {
     return ok;
   }
 
+  // Phase 2: play a whole artist / album / playlist (context uri from /api/collection).
+  async function playContext(contextUri) {
+    await ensureActiveDevice();
+    if (!deviceId) {
+      log('Cannot play — no active Iris Web Player device', 'error');
+      return false;
+    }
+    const attempt = () =>
+      apiRequest(`https://api.spotify.com/v1/me/player/play?device_id=${deviceId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ context_uri: contextUri })
+      });
+    let res = await attempt();
+    if (!(res.ok || res.status === 204 || res.status === 202)) {
+      log(`Play context failed (status ${res.status}) — retrying once`, 'warn');
+      await sleep(500);
+      res = await attempt();
+    }
+    const ok = res.ok || res.status === 204 || res.status === 202;
+    log(ok ? `Playing ${contextUri}` : `Play context failed after retry (status ${res.status})`, ok ? 'info' : 'error');
+    return ok;
+  }
+
+  // Phase 2: "restart" / "ye gaana dobara". SDK seek first (acts on this exact device).
+  async function restart() {
+    if (player) {
+      try {
+        await player.seek(0);
+        log('Restarted track via SDK');
+        return true;
+      } catch (err) {
+        log(`SDK seek() failed, falling back to Web API: ${err.message}`, 'warn');
+      }
+    }
+    await ensureActiveDevice();
+    if (!deviceId) return false;
+    const res = await apiRequest(`https://api.spotify.com/v1/me/player/seek?position_ms=0&device_id=${deviceId}`, {
+      method: 'PUT'
+    });
+    return res.ok || res.status === 204;
+  }
+
   async function pause() {
     if (player) {
       try {
@@ -417,6 +459,8 @@ const SpotifyController = (() => {
   return {
     init,
     playTrack,
+    playContext,
+    restart,
     pause,
     resume,
     nextTrack,

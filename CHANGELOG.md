@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — AI integration, Phase 2 (execute structured intents)
+
+No new dependencies.
+
+- `POST /api/collection` (`backend/music/collections.js`): artist, album (title, or "latest by artist") and playlist (the user's own first, then public search) resolve to a context uri with the same play / choose / not-found gate as tracks. `spotifySearch.js` supports `artist|album|playlist` search and `/me/playlists`; the search limit is clamped to 10 (the Feb 2026 Spotify cap).
+- Frontend routes on `intent`. Artist, album and playlist requests play as a context (`SpotifyController.playContext`). `restart` seeks to 0 via the SDK. `clarify` shows Iris's question. References use the current SDK state: "play that again", "a song from this album", "uska naya gaana", "yehi wala". They never become song searches; with nothing to refer to, Iris asks.
+- "More like this" says discovery isn't available yet instead of searching the words (Phase 5).
+- New OAuth scope `playlist-read-private`. Users must sign in again once; no Dashboard change.
+- Tests: `test/collections.test.js`; 16 new smoke checks with a stand-in Spotify; manual checks for Phases 1–2 in `docs/MANUAL_CHECKS.md` plus a read-only console check (`docs/local-checks/collection-check.js`).
+- Not verified against real Spotify here: real search results, `context_uri` playback and `/me/playlists` under the Feb 2026 API.
+
 ## Unreleased — AI integration, Phase 1 (rules NLU hardening)
 
 `shared/intent.js` only (plus tests and docs); no new dependencies. Includes the volume fix from PR #2 (merged into this branch).

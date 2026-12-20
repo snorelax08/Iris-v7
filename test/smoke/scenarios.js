@@ -308,6 +308,58 @@ module.exports = async function scenarios(browser, h) {
     await ctx.close();
   }
 
+  // ---------------------------------------------------------------- Phase 2: structured intents
+  {
+    const { page, ctx, state } = await newPage(browser);
+    await waitFor(async () => (await text(page, '#listeningStatus')) === 'Player ready');
+    await waitFor(() => bodyHas(page, 'phase-idle'));
+    await page.mouse.click(5, 895);
+    const api = () => page.evaluate(() => window.__api.slice());
+    const playedContext = (uri) => api().then((a) => a.some((l) => /PUT \/me\/player\/play/.test(l))).then(async (ok) => ok && (await page.evaluate((u) => window.__player && window.__player.state && window.__player.state.track_window.current_track.uri === u, uri)));
+
+    // Nothing played yet: a reference asks instead of searching.
+    await say(page, 'iris play that again');
+    check(await waitFor(async () => /Nothing has played yet/.test(await text(page, '#phaseCaption') || '') || /Nothing has played yet/.test(await text(page, '#matchHint') || '')), 'phase2: "play that again" with nothing played asks');
+    check(state.resolves.length === 0, `phase2: reference is not searched (resolves=${JSON.stringify(state.resolves)})`);
+
+    await say(page, 'iris play some coldplay');
+    check(await waitFor(() => state.collections.some((c) => c.kind === 'artist' && c.query === 'coldplay')), 'phase2: "play some coldplay" asks /api/collection for the artist');
+    check(await waitFor(() => playedContext('spotify:artist:coldplay')), 'phase2: artist plays as a context');
+
+    await say(page, 'iris mujhe after hours album sunna hai');
+    check(await waitFor(() => state.collections.some((c) => c.kind === 'album' && c.title === 'after hours')), 'phase2: Hinglish album request resolves the album');
+    check(await waitFor(() => playedContext('spotify:album:afterhours')), 'phase2: album plays as a context');
+
+    await say(page, 'iris play my workout playlist');
+    check(await waitFor(() => state.collections.some((c) => c.kind === 'playlist' && c.owner === 'me')), 'phase2: "my workout playlist" looks in the user\'s playlists');
+    check(await waitFor(() => playedContext('spotify:playlist:myworkout')), 'phase2: playlist plays as a context');
+
+    await say(page, 'iris play believer');
+    await waitFor(async () => /Believer/.test(await text(page, '#nowPlaying')));
+    await say(page, 'iris restart');
+    check(await waitFor(async () => (await calls(page)).includes('seek:0')), 'phase2: "restart" seeks to 0 via the SDK');
+    await say(page, 'iris ye gaana dobara chalao');
+    check(await waitFor(async () => (await calls(page)).filter((c) => c === 'seek:0').length >= 2), 'phase2: "ye gaana dobara chalao" restarts');
+
+    const resolvesBefore = state.resolves.length;
+    const playsBefore = (await api()).filter((l) => /\/me\/player\/play/.test(l)).length;
+    await say(page, 'iris play that again');
+    check(await waitFor(async () => (await api()).filter((l) => /\/me\/player\/play/.test(l)).length > playsBefore), 'phase2: "play that again" replays the current track');
+    await say(page, 'iris uska naya gaana chalao');
+    check(await waitFor(() => playedContext('spotify:artist:imaginedragons')), 'phase2: "uska naya gaana" plays the current artist');
+    await say(page, 'iris play believer');
+    await waitFor(() => playedContext('spotify:track:believer'));
+    await say(page, 'iris play a song from this album');
+    check(await waitFor(() => playedContext('spotify:album:believer')), 'phase2: "a song from this album" plays the current album');
+    await say(page, 'iris woh movie wala gaana chalao');
+    check(await waitFor(async () => /Which song do you mean/.test(await text(page, '#phaseCaption') || '') || /Which song do you mean/.test(await text(page, '#matchHint') || '')), 'phase2: vague request asks a question');
+    await say(page, 'iris play more songs like this');
+    await sleep(400);
+    check(state.resolves.length === resolvesBefore + 1, `phase2: references never become song searches (new: ${JSON.stringify(state.resolves.slice(resolvesBefore))})`);
+    check(state.errors.length === 0, `phase2: no page errors ${state.errors.join(' | ')}`);
+    await ctx.close();
+  }
+
   // ---------------------------------------------------------------- reduced motion + eye render
   {
     const { page, ctx, state } = await newPage(browser, { reducedMotion: 'reduce' });

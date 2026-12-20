@@ -22,3 +22,31 @@ Also worth a glance: unplug or switch the microphone while idle. The pill should
 "No mic" and then "Ready" again within ~30 s of plugging it back in, without a reload.
 Deny the microphone in the address bar: the pill shows "Blocked" with Retry, and nothing
 retries in a loop.
+
+## AI integration, Phases 1–2 (real mic + real Spotify Premium)
+
+Sign out and back in once first: Phase 2 adds the `playlist-read-private` scope, which takes effect at the next sign-in. No Spotify Dashboard change is needed.
+
+**Step 1: lookup check (no playback).** With Iris open and signed in, paste `docs/local-checks/collection-check.js` into the DevTools console. Every row should read PASS. Rows marked CHECK have no fixed answer: confirm the name looks right.
+
+**Step 2: say these.** Keep the debug log open. The "Pass when" column describes what you should hear and see.
+
+| # | Say | Pass when |
+|---|---|---|
+| 1 | "Iris, agla gaana chalao" | The track skips. The log shows `NEXT_TRACK`, not a search for "agla gaana". |
+| 2 | "Iris, pause kar zara", then "Iris, music phir se chalu karo" | It pauses, then resumes. |
+| 3 | "Iris, awaaz thodi tez karo", then "Iris, bhai volume zara kam kar" | The volume goes up, then down. |
+| 4 | "Iris, play some Coldplay" | Coldplay songs play, with the artist as the context ("Playing Coldplay"). |
+| 5 | "Iris, mujhe After Hours album sunna hai" | The After Hours album plays from its first track. |
+| 6 | "Iris, play my *(one of your playlist names)* playlist" | Your own playlist plays. |
+| 7 | "Iris, play Believer", then "Iris, ye gaana dobara chalao" | Believer jumps back to 0:00. |
+| 8 | "Iris, play that again" | The current song starts again from the top. No search appears in the log. |
+| 9 | "Iris, play a song from this album" | The current track's album plays. |
+| 10 | "Iris, uska naya gaana chalao" | The current artist plays as the context. |
+| 11 | "Iris, woh movie wala gaana chalao" | Iris asks "Which song do you mean?" and nothing plays. |
+| 12 | "Iris, play more songs like this" | Iris says it can't find similar songs yet. Nothing plays and nothing is searched. |
+| 13 | "Iris, play Stronger", then "Iris, nahi doosra nahi, teesra wala" | Option three plays. |
+| 14 | "Iris, shuffle on karo" | Nothing changes yet (shuffle and repeat are executed in Phase 3). The log shows `SHUFFLE_ON`, not a song search. |
+
+Not covered yet: discovery ("upbeat Punjabi songs for the gym") and lyrics still go through the plain song search until Phases 5–6.
+

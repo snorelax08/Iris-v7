@@ -51,6 +51,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let volumeBeforeMute = 70;
 
   let pendingPlayback = null;
+  let nowTrack = null; // Phase 2: current track from the SDK state (context references)
   let activeInputMode = "hands_free";
 
   function createCommandId() {
@@ -81,7 +82,9 @@ document.addEventListener('DOMContentLoaded', () => {
       volume_down: "volume_down",
       volume_set: "volume_set",
       mute: "mute",
-      unmute: "unmute"
+      unmute: "unmute",
+      restart: "restart",
+      clarify: "clarify"
     };
 
     return categories[type] || "other";
@@ -163,6 +166,20 @@ document.addEventListener('DOMContentLoaded', () => {
       },
       (state) => {
         const track = state.track_window && state.track_window.current_track;
+
+        // Phase 2: remember what is playing so "play that again", "a song from this
+        // album" and "more by this artist" act on it instead of searching for the words.
+        if (track) {
+          const artist = (track.artists || [])[0] || {};
+          nowTrack = {
+            uri: track.uri,
+            name: track.name,
+            albumUri: track.album && track.album.uri ? track.album.uri : null,
+            artistUri: artist.uri || null,
+            artistName: artist.name || null,
+            contextUri: state.context && state.context.uri ? state.context.uri : null
+          };
+        }
 
         nowPlayingEl.textContent = track
           ? `${track.name} — ${track.artists.map((a) => a.name).join(', ')}`
@@ -380,10 +397,10 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     try {
-      const success = await SpotifyController.playTrack(
-        track.uri,
-        track.albumUri
-      );
+      // Phase 2: an artist / album / playlist option plays as a context.
+      const success = track.kind
+        ? await SpotifyController.playContext(track.uri)
+        : await SpotifyController.playTrack(track.uri, track.albumUri);
 
       if (!success) {
         analytics.capture("playback_failed", {
@@ -537,6 +554,150 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // ---------------------------------------------------------------- Phase 2: structured intents
+
+  // A request that needs a question rather than a search ("woh movie wala gaana",
+  // "play that again" with nothing played yet). Never turns the words into a search.
+  function askUser(message, seq) {
+    if (seq !== commandSeq) return;
+    dlog(`Clarify: ${message}`, 'warn');
+    resolvedUi({ action: 'clarify', message, options: [], alternatives: [] });
+  }
+
+  async function resolveCollectionAndPlay(request, seq, commandId) {
+    nowPlayingEl.textContent = `Searching: ${request.title || request.query || request.artist}...`;
+    const startedAt = Date.now();
+    let result;
+    try {
+      const res = await fetch('/api/collection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request)
+      });
+      if (!res.ok) throw new Error(`collection returned ${res.status}`);
+      result = await res.json();
+    } catch (err) {
+      dlog(`${request.kind} lookup failed: ${err.message}`, 'error');
+      if (seq === commandSeq) nowPlayingEl.textContent = 'Search failed — try again';
+      resolvedUi({ action: 'error', message: 'Search failed — try again' });
+      return;
+    }
+
+    analytics.capture("song_search_completed", {
+      command_id: commandId,
+      outcome: ["play", "choose", "not_found"].includes(result.action) ? result.action : "error",
+      latency_ms: Date.now() - startedAt,
+      confidence_bucket: confidenceBucket(result.confidence),
+      candidate_count: (result.options || []).length,
+      used_llm_fallback: false
+    });
+
+    if (seq !== commandSeq) return;
+    dlog(`Collection (${request.kind}) -> ${result.action} (${result.confidence})`);
+
+    if (result.action === 'play') {
+      setPending(result.options, 0);
+      await playResolved(result.context, seq, commandId);
+      resolvedUi({ action: 'play', message: result.message, options: result.options, alternatives: result.options.slice(1) });
+      return;
+    }
+    if (result.action === 'choose') {
+      setPending(result.options);
+      nowPlayingEl.textContent = result.message;
+      resolvedUi({ action: 'choose', message: result.message, options: result.options, alternatives: [] });
+      return;
+    }
+    setPending([]);
+    nowPlayingEl.textContent = result.message;
+    resolvedUi({ action: 'not_found', message: result.message, options: [], alternatives: [] });
+  }
+
+  // Returns true when the intent was handled here; false sends it down the existing
+  // track-search path (plain songs, discovery and lyrics until Phases 5-6).
+  async function handleStructured(intent, seq, commandId) {
+    const refs = intent.references || [];
+    const ent = intent.entities || {};
+    const has = (r) => refs.includes(r);
+
+    switch (intent.intent) {
+      case 'PLAY_ARTIST':
+      case 'SEARCH_ARTIST': {
+        if (has('currentArtist') || ent.artistRef) {
+          if (nowTrack && nowTrack.artistUri) {
+            await playResolved({ kind: 'artist', uri: nowTrack.artistUri, name: nowTrack.artistName || 'this artist', artists: ['Artist'] }, seq, commandId);
+          } else askUser('Play something first, then ask for more by that artist.', seq);
+          return true;
+        }
+        if (!ent.artist) return false;
+        await resolveCollectionAndPlay({ kind: 'artist', query: ent.artist }, seq, commandId);
+        return true;
+      }
+      case 'PLAY_ALBUM':
+      case 'SEARCH_ALBUM': {
+        if (ent.artistRef) {
+          if (nowTrack && nowTrack.artistName) {
+            await resolveCollectionAndPlay({ kind: 'album', artist: nowTrack.artistName }, seq, commandId);
+          } else askUser('Which artist do you mean?', seq);
+          return true;
+        }
+        if (!ent.title && !ent.artist) return false;
+        await resolveCollectionAndPlay({ kind: 'album', title: ent.title || '', artist: ent.artist || '' }, seq, commandId);
+        return true;
+      }
+      case 'PLAY_PLAYLIST':
+      case 'SEARCH_PLAYLIST': {
+        const title = ent.title || intent.query;
+        if (!title || title === 'playlist') return false;
+        await resolveCollectionAndPlay({ kind: 'playlist', title, owner: ent.owner || '' }, seq, commandId);
+        return true;
+      }
+      case 'PLAY_CONTEXT': {
+        if (has('lastTrack') || has('currentTrack')) {
+          if (!nowTrack) { askUser('Nothing has played yet. Which song do you want?', seq); return true; }
+          if (has('currentTrack') && !has('lastTrack')) {
+            await trackCommandAction(commandId, 'resume', () => SpotifyController.resume());
+            return true;
+          }
+          await playResolved({ uri: nowTrack.uri, albumUri: nowTrack.albumUri, name: nowTrack.name, artists: [nowTrack.artistName || ''] }, seq, commandId);
+          return true;
+        }
+        if (has('currentAlbum')) {
+          if (nowTrack && nowTrack.albumUri) {
+            await playResolved({ kind: 'album', uri: nowTrack.albumUri, name: 'this album', artists: ['Album'] }, seq, commandId);
+          } else askUser('Which album do you mean?', seq);
+          return true;
+        }
+        if (has('currentPlaylist')) {
+          if (nowTrack && nowTrack.contextUri && /:playlist:/.test(nowTrack.contextUri)) {
+            await playResolved({ kind: 'playlist', uri: nowTrack.contextUri, name: 'this playlist', artists: ['Playlist'] }, seq, commandId);
+          } else askUser('Which playlist do you mean?', seq);
+          return true;
+        }
+        if (has('lastOptions') || has('lastSuggestion')) {
+          const opts = pendingOptions();
+          const idx = pending.current >= 0 ? pending.current : 0;
+          if (opts[idx]) {
+            pending.current = idx;
+            await playResolved(opts[idx], seq, commandId);
+          } else askUser("There's nothing to pick from right now. Which song do you want?", seq);
+          return true;
+        }
+        askUser('Which one do you mean?', seq);
+        return true;
+      }
+      case 'DISCOVER_SIMILAR': {
+        // "more like this" needs the discovery engine (Phase 5); don't search the words.
+        if (refs.length) {
+          askUser("I can't find similar songs yet. Name an artist or a mood instead.", seq);
+          return true;
+        }
+        return false;
+      }
+      default:
+        return false;
+    }
+  }
+
   const OPTION_WORDS = ['one', 'two', 'three'];
 
   window.addEventListener('iris:select', (e) => {
@@ -594,6 +755,8 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       switch (intent.type) {
         case 'play_song': {
+          if (await handleStructured(intent, seq, commandId)) break;
+
           const alts = altCommands
             .map((a) => AkonIntent.extractIntent(a))
             .filter((i) => i.type === 'play_song')
@@ -732,6 +895,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
           break;
         }
+
+        case 'restart':
+          await trackCommandAction(
+            commandId,
+            "restart",
+            () => SpotifyController.restart()
+          );
+          break;
+
+        case 'clarify':
+          askUser(intent.question || 'Which one do you mean?', seq);
+          break;
 
         case 'unmute':
           await trackCommandAction(

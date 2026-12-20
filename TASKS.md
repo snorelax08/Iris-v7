@@ -6,10 +6,11 @@
 - [x] Phase 0: cleaned dataset in `evaluation/`, slot columns, dev/test split, `npm run eval` with baseline regression check
 - [x] Dataset review (all 222 rows human reviewed 2026-12-20); split frozen
 - [x] Phase 1: rules NLU hardening (dev 153/155, held-out test 57/67 intent)
+- [x] Phase 2: artist/album/playlist context playback, restart, clarify, context references (stand-in Spotify verified)
 
 ### Next
 - [ ] Remaining held-out misses are compound utterances ("skip this one and keep the playlist going", "isko hatao aur koi doosra gaana lagao"): candidates for the LLM fallback
-- [ ] Phase 2: execute structured intents (artist / album / playlist contexts, restart, clarify)
+- [ ] Combined local check of Phases 1–2 on a real Premium account (`docs/MANUAL_CHECKS.md`, AI integration section)
 - [ ] Phase 3: verified playback + shuffle/repeat
 - [ ] Phase 4: conversational context + clarifying questions; then LLM bake-off gate, discovery, lyrics
 

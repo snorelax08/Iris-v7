@@ -56,6 +56,7 @@
     resume() { this.calls.push('resume'); this._set({ paused: false }); return Promise.resolve(); }
     nextTrack() { this.calls.push('nextTrack'); this._set({ position: 0 }); return Promise.resolve(); }
     previousTrack() { this.calls.push('previousTrack'); this._set({ position: 0 }); return Promise.resolve(); }
+    seek(ms) { this.calls.push('seek:' + ms); this._set({ position: ms }); return Promise.resolve(); }
     setVolume(v) { this.calls.push('setVolume:' + Math.round(v * 100)); this.vol = v; return Promise.resolve(); }
     getVolume() { return Promise.resolve(this.vol); }
     activateElement() { this.calls.push('activateElement'); }
@@ -63,7 +64,7 @@
       const t = CATALOG[uri] || { name: uri, artists: ['Unknown'], art: null };
       this.state = {
         paused: false, position: 0, duration: 215000, timestamp: Date.now(),
-        track_window: { current_track: { uri, name: t.name, artists: t.artists.map((n) => ({ name: n })), album: { images: t.art ? [{ url: t.art, width: 300 }] : [] } } }
+        track_window: { current_track: { uri, name: t.name, artists: t.artists.map((n) => ({ name: n, uri: 'spotify:artist:' + n.toLowerCase().replace(/\W+/g, '') })), album: { uri: t.albumUri || null, images: t.art ? [{ url: t.art, width: 300 }] : [] } } }
       };
       this._emit();
     }
@@ -88,7 +89,7 @@
       if (u.includes('/me/player/play') && opts.body) {
         try {
           const b = JSON.parse(opts.body);
-          const uri = (b.offset && b.offset.uri) || (b.uris && b.uris[0]);
+          const uri = (b.offset && b.offset.uri) || (b.uris && b.uris[0]) || b.context_uri;
           if (uri && window.__player) setTimeout(() => window.__player._play(uri), 20);
         } catch (e) { /* ignore */ }
       }

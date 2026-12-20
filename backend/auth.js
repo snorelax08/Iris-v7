@@ -136,7 +136,10 @@ router.get('/login', async (req, res) => {
       'user-read-email',
       'user-read-private',
       'user-read-playback-state',
-      'user-modify-playback-state'
+      'user-modify-playback-state',
+      // Phase 2: lets "play my workout playlist" find the user's private playlists.
+      // Takes effect at the next sign-in; no Dashboard change is needed.
+      'playlist-read-private'
     ].join(' ');
 
     const authorizeUrl =

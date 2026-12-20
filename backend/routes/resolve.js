@@ -4,7 +4,8 @@
 const express = require('express');
 const { getValidAccessToken } = require('../auth');
 const { resolveSong } = require('../music/resolver');
-const { searchTracks } = require('../music/spotifySearch');
+const { searchTracks, searchSpotify, getMyPlaylists } = require('../music/spotifySearch');
+const { resolveCollection } = require('../music/collections');
 const llm = require('../music/llm');
 const { extractIntent } = require('../../shared/intent');
 
@@ -58,6 +59,47 @@ router.post('/resolve', async (req, res) => {
   } catch (err) {
     const status = err.status === 401 ? 401 : 502;
     console.error('[Iris:resolve] failed:', err.message);
+    res.status(status).json({ error: err.message });
+  }
+});
+
+// Phase 2: artist / album / playlist requests resolve to a context uri to play.
+router.post('/collection', async (req, res) => {
+  const body = req.body || {};
+  const str = (v) => (typeof v === 'string' ? v.slice(0, 200).trim() : '');
+  const kind = str(body.kind);
+  if (!['artist', 'album', 'playlist'].includes(kind)) {
+    return res.status(400).json({ error: 'bad_kind' });
+  }
+  const request = {
+    kind,
+    query: str(body.query),
+    title: str(body.title),
+    artist: str(body.artist),
+    owner: body.owner === 'me' ? 'me' : ''
+  };
+  if (!request.query && !request.title && !request.artist) {
+    return res.status(400).json({ error: 'missing_query' });
+  }
+
+  const getToken = () => getValidAccessToken(req);
+  const cacheScope = req.session.spotifyUserId || req.sessionID;
+  const deps = {
+    search: (q, type) => searchSpotify(q, type, getToken, { cacheScope }),
+    myPlaylists: () => getMyPlaylists(getToken)
+  };
+
+  try {
+    const result = await resolveCollection(request, deps);
+    const top = result.context || (result.options && result.options[0]);
+    console.log(
+      `[Iris:collection] ${kind} "${request.title || request.query || request.artist}" -> ${result.action}` +
+        (top ? ` ${top.name} (${top.score})` : '') + ` [${result.debug.ms}ms]`
+    );
+    res.json(result);
+  } catch (err) {
+    const status = err.status === 401 ? 401 : 502;
+    console.error('[Iris:collection] failed:', err.message);
     res.status(status).json({ error: err.message });
   }
 });
