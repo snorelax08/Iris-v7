@@ -11,7 +11,7 @@
 ### Next
 - [ ] Remaining held-out misses are compound utterances ("skip this one and keep the playlist going", "isko hatao aur koi doosra gaana lagao"): candidates for the LLM fallback
 - [ ] Combined local check of Phases 1–2 on a real Premium account (`docs/MANUAL_CHECKS.md`, AI integration section)
-- [ ] Phase 3: verified playback + shuffle/repeat
+- [x] Phase 3: verified playback + shuffle/repeat (code + tests; real-account matrix in docs/MANUAL_CHECKS.md still to run)
 - [ ] Phase 4: conversational context + clarifying questions; then LLM bake-off gate, discovery, lyrics
 
 ### UI later (Atharwa, 2026-12-20; not now)

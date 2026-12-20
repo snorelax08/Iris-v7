@@ -84,7 +84,12 @@ document.addEventListener('DOMContentLoaded', () => {
       mute: "mute",
       unmute: "unmute",
       restart: "restart",
-      clarify: "clarify"
+      clarify: "clarify",
+      shuffle_on: "shuffle",
+      shuffle_off: "shuffle",
+      repeat_track: "repeat",
+      repeat_context: "repeat",
+      repeat_off: "repeat"
     };
 
     return categories[type] || "other";
@@ -397,10 +402,20 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     try {
+      // Phase 3: remember what was playing, so a context play can be confirmed by change.
+      const before = await SpotifyController.currentState().catch(() => null);
       // Phase 2: an artist / album / playlist option plays as a context.
       const success = track.kind
         ? await SpotifyController.playContext(track.uri)
         : await SpotifyController.playTrack(track.uri, track.albumUri);
+
+      // Phase 3: a 204 is not playback. Confirm against the player's own state.
+      if (success) {
+        const verified = await SpotifyController.verifyPlaying(track.kind ? 'play_context' : 'play_track', track.uri, before);
+        if (verified === false && seq === commandSeq) {
+          askUser(`Spotify accepted ${track.name}, but it isn't playing yet. Say it again if nothing starts.`, seq);
+        }
+      }
 
       if (!success) {
         analytics.capture("playback_failed", {
@@ -721,7 +736,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
     currentVolume = Math.max(0, Math.min(100, currentVolume + delta));
 
-    return SpotifyController.setVolume(currentVolume);
+    return currentVolume;
+  }
+
+  // Phase 3: every control goes through SpotifyController.control, which reads the
+  // player's own state afterwards. Iris only stays quiet when Spotify confirms it.
+  const CONTROL_WORDS = {
+    pause: 'pause', resume: 'resume', next: 'skip to the next song', previous: 'go back a song',
+    restart: 'restart the song', volume: 'change the volume', shuffle: 'change shuffle', repeat: 'change repeat'
+  };
+  async function runControl(commandId, category, kind, arg, seq) {
+    let outcome = null;
+    await trackCommandAction(commandId, category, async () => {
+      outcome = await SpotifyController.control(kind, arg);
+      return outcome.ok && outcome.verified !== false;
+    });
+    if (outcome && outcome.verified === false) {
+      askUser(`I asked Spotify to ${CONTROL_WORDS[kind]}, but the player doesn't show it. Try again?`, seq);
+    }
+    return outcome;
   }
 
   async function handleCommand(command, fullTranscript, altCommands = []) {
@@ -813,72 +846,40 @@ document.addEventListener('DOMContentLoaded', () => {
 
             await playResolved(opts[nextIdx], seq, commandId);
           } else {
-            await trackCommandAction(
-              commandId,
-              "next",
-              () => SpotifyController.nextTrack()
-            );
+            await runControl(commandId, "next", 'next', undefined, seq);
           }
 
           break;
         }
 
         case 'pause':
-          await trackCommandAction(
-            commandId,
-            "pause",
-            () => SpotifyController.pause()
-          );
+          await runControl(commandId, "pause", 'pause', undefined, seq);
           break;
 
         case 'resume':
-          await trackCommandAction(
-            commandId,
-            "resume",
-            () => SpotifyController.resume()
-          );
+          await runControl(commandId, "resume", 'resume', undefined, seq);
           break;
 
         case 'next':
-          await trackCommandAction(
-            commandId,
-            "next",
-            () => SpotifyController.nextTrack()
-          );
+          await runControl(commandId, "next", 'next', undefined, seq);
           break;
 
         case 'previous':
-          await trackCommandAction(
-            commandId,
-            "previous",
-            () => SpotifyController.previousTrack()
-          );
+          await runControl(commandId, "previous", 'previous', undefined, seq);
           break;
 
         case 'volume_up':
-          await trackCommandAction(
-            commandId,
-            "volume_up",
-            () => changeVolume(intent.step || 15)
-          );
+          await runControl(commandId, "volume_up", 'volume', await changeVolume(intent.step || 15), seq);
           break;
 
         case 'volume_down':
-          await trackCommandAction(
-            commandId,
-            "volume_down",
-            () => changeVolume(-(intent.step || 15))
-          );
+          await runControl(commandId, "volume_down", 'volume', await changeVolume(-(intent.step || 15)), seq);
           break;
 
         case 'volume_set':
           currentVolume = intent.value;
 
-          await trackCommandAction(
-            commandId,
-            "volume_set",
-            () => SpotifyController.setVolume(currentVolume)
-          );
+          await runControl(commandId, "volume_set", 'volume', currentVolume, seq);
 
           break;
 
@@ -887,21 +888,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
           if (v) volumeBeforeMute = v;
 
-          await trackCommandAction(
-            commandId,
-            "mute",
-            () => SpotifyController.setVolume(0)
-          );
+          await runControl(commandId, "mute", 'volume', 0, seq);
 
           break;
         }
 
         case 'restart':
-          await trackCommandAction(
-            commandId,
-            "restart",
-            () => SpotifyController.restart()
-          );
+          await runControl(commandId, "restart", 'restart', undefined, seq);
           break;
 
         case 'clarify':
@@ -909,21 +902,28 @@ document.addEventListener('DOMContentLoaded', () => {
           break;
 
         case 'unmute':
-          await trackCommandAction(
-            commandId,
-            "unmute",
-            () => SpotifyController.setVolume(volumeBeforeMute || 60)
-          );
+          await runControl(commandId, "unmute", 'volume', volumeBeforeMute || 60, seq);
 
           break;
 
-        // Parsed since Phase 1, executed in Phase 3: say so instead of "Unrecognized".
         case 'shuffle_on':
+          await runControl(commandId, "shuffle_on", 'shuffle', true, seq);
+          break;
+
         case 'shuffle_off':
+          await runControl(commandId, "shuffle_off", 'shuffle', false, seq);
+          break;
+
         case 'repeat_track':
+          await runControl(commandId, "repeat_track", 'repeat', 'track', seq);
+          break;
+
         case 'repeat_context':
+          await runControl(commandId, "repeat_context", 'repeat', 'context', seq);
+          break;
+
         case 'repeat_off':
-          askUser("I understood that, but shuffle and repeat aren't wired up yet. They're coming next.", seq);
+          await runControl(commandId, "repeat_off", 'repeat', 'off', seq);
           break;
 
         default:

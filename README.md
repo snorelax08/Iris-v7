@@ -418,6 +418,7 @@ The test script currently runs:
 3. `node test/voice.test.js` — wake-word detection and microphone lifecycle behaviour.
 4. `node test/duck.test.js` — volume ducking and restoration behaviour.
 5. `node test/collections.test.js` — artist / album / playlist lookup (`POST /api/collection`) against a mock catalog.
+6. `node test/verify.test.js` — Phase 3 "done only when the player state matches" rules against a fake state stream.
 
 Run an individual suite with:
 
@@ -427,6 +428,7 @@ node test/contract.test.js
 node test/voice.test.js
 node test/duck.test.js
 node test/collections.test.js
+node test/verify.test.js
 ```
 
 These automated tests do not, by themselves, prove that every parser intent is integrated with a live Spotify execution path. Perform manual testing with a connected Spotify account as well.

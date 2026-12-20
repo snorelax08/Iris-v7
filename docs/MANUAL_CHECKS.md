@@ -46,7 +46,23 @@ Sign out and back in once first: Phase 2 adds the `playlist-read-private` scope,
 | 11 | "Iris, woh movie wala gaana chalao" | Iris asks "Which song do you mean?" and nothing plays. |
 | 12 | "Iris, play more songs like this" | Iris says it can't find similar songs yet. Nothing plays and nothing is searched. |
 | 13 | "Iris, play Stronger", then "Iris, nahi doosra nahi, teesra wala" | Option three plays. |
-| 14 | "Iris, shuffle on karo" | Nothing changes yet (shuffle and repeat are executed in Phase 3). The log shows `SHUFFLE_ON`, not a song search. |
+| 14 | "Iris, shuffle on karo" | Shuffle turns on (Phase 3, see below). The log shows `SHUFFLE_ON`, not a song search. |
+
+## AI integration, Phase 3: verified playback (real Spotify Premium)
+
+Every control now reads the Iris player's own state afterwards. The debug log says `Verified: <action>` when Spotify's state matches, or `Unverified: <action>` and Iris says "the player doesn't show it" when it doesn't. Pass = the action happens AND the log says `Verified`. Open the Spotify app on your phone as a second view to confirm shuffle and repeat.
+
+| # | Say (while a song plays) | Pass when |
+|---|---|---|
+| 1 | "Iris, play Believer" | Believer plays; log `Verified: playing spotify:track:…`. |
+| 2 | "Iris, pause" / "Iris, resume" | Pauses, resumes; `Verified: pause`, `Verified: resume`. |
+| 3 | "Iris, next" / "Iris, previous" | Skips once (never twice), goes back; `Verified: next`, `Verified: previous`. |
+| 4 | "Iris, volume 40", "Iris, volume up", "Iris, mute", "Iris, unmute" | Each level changes; `Verified: volume` each time. |
+| 5 | "Iris, restart" | Back to 0:00; `Verified: restart`. |
+| 6 | "Iris, shuffle on karo", then "Iris, stop shuffling" | Shuffle on, then off (phone app agrees); `Verified: shuffle` twice. |
+| 7 | "Iris, repeat this song", "Iris, repeat this playlist", "Iris, repeat off" | Repeat one, repeat all, off; `Verified: repeat` three times. |
+| 8 | "Iris, play some Coldplay" | Coldplay plays; `Verified: playing spotify:artist:…`. |
+| 9 | "Iris, pause" with nothing loaded (fresh page, no song yet) | Iris says the player doesn't show it, instead of pretending. |
 
 Not covered yet: discovery ("upbeat Punjabi songs for the gym") and lyrics still go through the plain song search until Phases 5–6.
 

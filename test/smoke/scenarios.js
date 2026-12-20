@@ -360,6 +360,51 @@ module.exports = async function scenarios(browser, h) {
     await ctx.close();
   }
 
+  // ---------------------------------------------------------------- Phase 3: verified control
+  {
+    const { page, ctx, state } = await newPage(browser);
+    await waitFor(async () => (await text(page, '#listeningStatus')) === 'Player ready');
+    await waitFor(() => bodyHas(page, 'phase-idle'));
+    await page.mouse.click(5, 895);
+    const logs = () => page.evaluate(() => window.AkonDebug.logs.join('\n'));
+    const logged = (re) => waitFor(async () => re.test(await logs()), 6000);
+    const api = () => page.evaluate(() => window.__api.slice());
+    const ps = () => page.evaluate(() => window.__player.state);
+    const hint = async () => (await text(page, '#phaseCaption') || '') + ' ' + (await text(page, '#matchHint') || '');
+
+    await say(page, 'iris play believer');
+    check(await logged(/Verified: playing spotify:track:believer/), 'phase3: a track play is confirmed from player state');
+    await say(page, 'iris shuffle on karo');
+    check(await waitFor(async () => (await api()).some((l) => /PUT \/me\/player\/shuffle\?state=true&device_id=fake-device/.test(l))), 'phase3: "shuffle on karo" calls shuffle on this device');
+    check(await logged(/Verified: shuffle/) && (await ps()).shuffle === true, 'phase3: shuffle on is verified');
+    await say(page, 'iris repeat this song');
+    check(await logged(/Verified: repeat/) && (await ps()).repeat_mode === 2, 'phase3: repeat track is verified');
+    await say(page, 'iris repeat off');
+    check(await waitFor(async () => (await ps()).repeat_mode === 0), 'phase3: repeat off');
+    await say(page, 'iris next');
+    check(await logged(/Verified: next/), 'phase3: next is verified by a track change');
+    await say(page, 'iris pause');
+    check(await logged(/Verified: pause/) && (await ps()).paused === true, 'phase3: pause is verified');
+    await say(page, 'iris resume');
+    check(await logged(/Verified: resume/), 'phase3: resume is verified');
+    await say(page, 'iris volume 40');
+    check(await logged(/Verified: volume/), 'phase3: volume is verified');
+
+    // Spotify accepts but the player never changes: retry once, then tell the user.
+    await page.evaluate(() => { window.__stuck = true; });
+    const pausesBefore = (await calls(page)).filter((c) => c === 'pause').length;
+    await say(page, 'iris pause');
+    check(await waitFor(async () => /doesn.t show it/.test(await hint()), 8000), 'phase3: an unconfirmed pause tells the user');
+    check((await calls(page)).filter((c) => c === 'pause').length === pausesBefore + 2, 'phase3: pause retried exactly once');
+    const nextsBefore = (await calls(page)).filter((c) => c === 'nextTrack').length;
+    await say(page, 'iris next');
+    await logged(/Unverified: next/);
+    check((await calls(page)).filter((c) => c === 'nextTrack').length === nextsBefore + 1, 'phase3: next is never retried (no double skip)');
+    await page.evaluate(() => { window.__stuck = false; });
+    check(state.errors.length === 0, `phase3: no page errors ${state.errors.join(' | ')}`);
+    await ctx.close();
+  }
+
   // ---------------------------------------------------------------- reduced motion + eye render
   {
     const { page, ctx, state } = await newPage(browser, { reducedMotion: 'reduce' });

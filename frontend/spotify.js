@@ -440,6 +440,96 @@ const SpotifyController = (() => {
     return null;
   }
 
+  // ---- Phase 3: shuffle / repeat (the SDK has no methods for these) ----
+  // Web API scoped to this exact device with device_id, like the other fallbacks.
+  async function setShuffle(on) {
+    await ensureActiveDevice();
+    if (!deviceId) return false;
+    const res = await apiRequest(
+      `https://api.spotify.com/v1/me/player/shuffle?state=${on ? 'true' : 'false'}&device_id=${deviceId}`,
+      { method: 'PUT' }
+    );
+    const ok = res.ok || res.status === 204;
+    log(ok ? `Shuffle ${on ? 'on' : 'off'} requested` : `Shuffle failed (status ${res.status})`, ok ? 'info' : 'error');
+    return ok;
+  }
+
+  // mode: 'track' | 'context' | 'off'
+  async function setRepeat(mode) {
+    await ensureActiveDevice();
+    if (!deviceId) return false;
+    const res = await apiRequest(
+      `https://api.spotify.com/v1/me/player/repeat?state=${mode}&device_id=${deviceId}`,
+      { method: 'PUT' }
+    );
+    const ok = res.ok || res.status === 204;
+    log(ok ? `Repeat ${mode} requested` : `Repeat failed (status ${res.status})`, ok ? 'info' : 'error');
+    return ok;
+  }
+
+  // ---- Phase 3: verified control ----
+  // A 204 only means Spotify accepted the request. Read the SDK's own state afterwards
+  // and say "done" only when it matches; idempotent actions get one retry.
+  async function readState() {
+    if (!player) return null;
+    const [state, v] = await Promise.all([
+      player.getCurrentState ? player.getCurrentState().catch(() => null) : Promise.resolve(null),
+      player.getVolume().catch(() => null)
+    ]);
+    return { state: state || null, volume: typeof v === 'number' ? Math.round(v * 100) : null };
+  }
+
+  const ACTIONS = {
+    pause: { run: () => pause(), retry: true },
+    resume: { run: () => resume(), retry: true },
+    // Not retried: a late state update would turn one skip into two.
+    next: { run: () => nextTrack(), retry: false, timeoutMs: 3000 },
+    previous: { run: () => previousTrack(), retry: false, timeoutMs: 3000 },
+    restart: { run: () => restart(), retry: true },
+    volume: { run: (v) => setVolume(v), retry: true },
+    shuffle: { run: (on) => setShuffle(on), retry: true },
+    repeat: { run: (mode) => setRepeat(mode), retry: true }
+  };
+
+  // -> { ok: request accepted, verified: true | false | null (no player state to check) }
+  async function control(kind, arg) {
+    const a = ACTIONS[kind];
+    if (!a) throw new Error(`unknown control: ${kind}`);
+    const V = window.IrisVerify;
+    if (!V || !player) {
+      const ok = (await a.run(arg)) !== false;
+      log(`Unverified: ${kind} (no player state to check)`, 'warn');
+      return { ok, verified: null };
+    }
+    const before = await readState();
+    const check = V.expectation(kind, arg, before && before.state);
+    const attempt = async () => {
+      if ((await a.run(arg)) === false) return { ok: false, verified: false };
+      return { ok: true, verified: await V.waitFor(check, readState, { timeoutMs: a.timeoutMs || 2000 }) };
+    };
+    let r = await attempt();
+    if (!r.verified && a.retry) {
+      log(`Spotify hasn't confirmed ${kind} yet — retrying once`, 'warn');
+      r = await attempt();
+    }
+    log(r.verified ? `Verified: ${kind}` : `Unverified: ${kind} (Spotify state doesn't match)`, r.verified ? 'info' : 'warn');
+    return r;
+  }
+
+  // Phase 3: confirm a play request landed (play already retries the request itself).
+  async function verifyPlaying(kind, uri, beforeState) {
+    const V = window.IrisVerify;
+    if (!V || !player) return null;
+    const ok = await V.waitFor(V.expectation(kind, uri, beforeState), readState, { timeoutMs: 4000 });
+    log(ok ? `Verified: playing ${uri}` : `Unverified: ${uri} not playing yet`, ok ? 'info' : 'warn');
+    return ok;
+  }
+
+  async function currentState() {
+    const s = await readState();
+    return s ? s.state : null;
+  }
+
   function getDeviceId() {
     return deviceId;
   }
@@ -468,6 +558,11 @@ const SpotifyController = (() => {
     setVolume,
     getVolume,
     getDeviceId,
-    activate
+    activate,
+    setShuffle,
+    setRepeat,
+    control,
+    verifyPlaying,
+    currentState
   };
 })();
