@@ -396,6 +396,18 @@ const tick = () => new Promise((r) => setImmediate(r));
     e.say('play believer'); await tick();
     eq(e.commands, ['play believer'], 'commands');
   });
+  await test('listenNow(): a leftover "Iris" heard as "rs" is dropped before a clear command', async () => {
+    const e = makeEnv();
+    e.VC.listenNow();
+    e.say('rs play a song from this album'); await tick();
+    eq(e.commands, ['play a song from this album'], 'commands');
+  });
+  await test('listenNow(): a title that merely starts like "Iris" is kept whole', async () => {
+    const e = makeEnv();
+    e.VC.listenNow();
+    e.say('is this love'); await tick();
+    eq(e.commands, ['is this love'], 'commands');
+  });
   await test('listenNow() while muted turns the mic on', async () => {
     const e = makeEnv();
     e.VC.stop();

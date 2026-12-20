@@ -137,6 +137,11 @@ const intentCases = [
   ['nahi doosra nahi teesra wala', 'select_option'], ['no, not that song', 'reject'], ['ye gaana dobara chalao', 'restart'],
   ['shuffle on karo', 'shuffle_on'], ['stop shuffling', 'shuffle_off'], ['repeat this song', 'repeat_track'],
   ['woh movie wala gaana chalao', 'clarify'],
+  // Real-account check 2026-12-20: the spellings Chrome en-IN actually produced.
+  ['pause kar jara', 'pause'], ['music fir chalao', 'resume'], ['music fir se chalu karo', 'resume'],
+  ['yah gana dobara chalo', 'restart'], ['yah gana aap dobara chalo', 'restart'],
+  ['dusra nahin teesra wala', 'select_option'], ['are so movie wala gana chalao', 'clarify'], ['wala gana chalao', 'clarify'],
+  ['pyaar nahi ishq wala', 'play_song'], ['chalo chaliye mindhal dobara', 'play_song'],
   // Phase 1 guards: titles that look like preferences or commands stay songs.
   ['play old town road', 'play_song'], ['play fast car', 'play_song'], ['play slow dancing in the dark', 'play_song'],
   ['play believer acoustic', 'play_song'], ['play kar do o sanam lucky ali ka', 'play_song'], ['muje hawayein wala song sunao', 'play_song']

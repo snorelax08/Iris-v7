@@ -380,6 +380,22 @@ const VoiceControl = (() => {
     return null;
   }
 
+  // Real-account check 2026-12-20: people still say "Iris, ..." after tapping, and Chrome
+  // writes the name as "rs" or similar ("rs play a song from this album" became a song
+  // search). Drop a 1-2 word lead that sounds like "Iris" (edit distance <= 2), but only
+  // when that turns a non-command into a clear command, so song titles are left alone.
+  function stripWakeResidue(text) {
+    if (!text || explicitCommand(text)) return text;
+    const tk = tokens(text);
+    for (let n = 1; n <= Math.min(2, tk.length - 1); n++) {
+      const joined = tk.slice(0, n).join('');
+      if (Math.min(lev(joined, 'iris'), lev(joined, 'irish')) > 2) continue;
+      const rest = tk.slice(n).join(' ');
+      if (explicitCommand(rest)) return rest;
+    }
+    return text;
+  }
+
   // B3: every final is visible in the debug log (misses rate-limited, trimmed).
   function logMiss(text, near) {
     if (near) emit('iris:near-miss', { text });
@@ -549,8 +565,8 @@ const VoiceControl = (() => {
     } else if (awakeNow) {
       // Follow-up utterance after a bare "Iris" (or a tap on Start listening).
       transcript = transcripts[0];
-      command = tidy(transcript);
-      alternatives = transcripts.slice(1).map(tidy).filter((t) => t && t !== command);
+      command = stripWakeResidue(tidy(transcript));
+      alternatives = transcripts.slice(1).map((t) => stripWakeResidue(tidy(t))).filter((t) => t && t !== command);
     } else {
       const near = interpret(transcripts[0], false);
       logMiss(transcripts[0], !!(near && near.near));

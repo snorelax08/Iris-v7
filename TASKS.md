@@ -14,6 +14,12 @@
 - [ ] Phase 3: verified playback + shuffle/repeat
 - [ ] Phase 4: conversational context + clarifying questions; then LLM bake-off gate, discovery, lyrics
 
+### UI later (Atharwa, 2026-12-20; not now)
+
+- Shuffle on/off button with a visible state indicator.
+- Logout button.
+- Seek by dragging/clicking the playback progress bar.
+
 ## v6 — "The Stage" + safe voice upgrades
 
 ### Done

@@ -71,7 +71,10 @@
   const SPELLING = {
     tej: 'tez', kro: 'karo', krna: 'karo', karna: 'karo', kardo: 'kar do', krdo: 'kar do',
     musick: 'music', muzik: 'music', gana: 'gaana', gane: 'gaane', muje: 'mujhe', mujhko: 'mujhe',
-    nxt: 'next', agle: 'agla', pichle: 'pichla', pichhla: 'pichla'
+    nxt: 'next', agle: 'agla', pichle: 'pichla', pichhla: 'pichla',
+    // Real-account check 2026-12-20: Chrome en-IN wrote these for "zara", "phir",
+    // "ye", "chalao", "nahi" and the commands fell through to song searches.
+    jara: 'zara', fir: 'phir', yah: 'ye', chalo: 'chalao', nahin: 'nahi', dubara: 'dobara', doobara: 'dobara'
   };
   function canonSpell(t) {
     return t.split(' ').map(function (w) { return SPELLING[w] || w; }).join(' ');
@@ -86,7 +89,8 @@
     'karo', 'kar do', 'kar dijiye', 'kar', 'do', 'chalao', 'chala do', 'chala', 'lagao', 'laga do', 'laga',
     'bajao', 'baja do', 'play karo', 'play kar do', 'play kar', 'play', 'play it', 'select', 'choose', 'chuno'
   ].join('|') + ')$');
-  const CORE_INNER = /\b(?:bilkul|zara|thoda sa|thodi si)\s+/g;
+  // "aap"/"ab" in the middle: "ye gaana aap dobara chalao" (ASR for "ab").
+  const CORE_INNER = /\b(?:bilkul|zara|thoda sa|thodi si|aap|ab)\s+/g;
   function commandCore(c) {
     let t = c.replace(CORE_INNER, '');
     let prev;
@@ -123,6 +127,7 @@
     'resume|continue|unpause|keep playing|carry on|play|play again|start|go on|' +
       'chalu karo|chalu kar do|chalao|wapas chalao|play karo|play kar do|resume karo|' +
       'wapas gaana|gaana wapas|music wapas|chalu|phir se chalu|music phir se chalu|gaana phir se chalu|' +
+      'phir chalu|music phir chalu|gaana phir chalu|music phir se|music phir|gaana phir|' +
       'continue from where (?:we|i|you) left off|pick up where (?:we|i|you) left off'
   );
 
@@ -190,6 +195,9 @@
   const SELECT = /^(?:play |choose |pick |select )?(?:the )?(?:(?:option|number|choice|no) )*(one|two|three|four|five|1|2|3|4|5|first|second|third|fourth|fifth|pehla|pehli|pehle|pahla|dusra|doosra|dusri|doosri|dusre|teesra|tisra|teesri|tisri|chautha|chauthi|paanchva)(?: one| wala| vala| waala| option| song| gaana)?$/;
   // "nahi, doosra nahi, teesra wala": a correction; the last choice wins.
   const SELECT_CORRECTION = /^(?:no|nahi)\s+\S+(?:\s+(?:wala|vala|one))?\s+(?:nahi|not)\s+(.+)$/;
+  // The ASR often drops the leading "nahi": "dusra nahi teesra wala". Without it the
+  // first word must itself be an option word, so "pyaar nahi ishq" stays a song.
+  const SELECT_CORRECTION_BARE = /^(?:one|two|three|four|five|first|second|third|pehla|pehli|dusra|doosra|dusri|doosri|teesra|tisra|teesri|tisri)(?:\s+(?:wala|vala|one))?\s+(?:nahi|not)\s+(.+)$/;
 
   // ------------------------------------------------------------------ play / search verbs
 
@@ -591,7 +599,7 @@
     const c = canonSpell(t);
     if (!/^play\s/.test(t)) {
       const core = commandCore(c);
-      const corr = core.match(SELECT_CORRECTION);
+      const corr = core.match(SELECT_CORRECTION) || core.match(SELECT_CORRECTION_BARE);
       const selCore = (corr ? corr[1] : core).match(SELECT);
       if (selCore) {
         return out({
@@ -993,8 +1001,10 @@
     }
 
     // Under-specified: ask instead of guessing.
-    const vague = p.match(/^(?:that|the|woh|wo|vo) (?:new|naya|nayi|latest|old|purana|purani|famous|popular|movie|film)(?: wala| vala| wali)? (?:song|gaana|gana|track|one)$/) ||
+    // "are so" / "so" and a bare "wala gana" are how Chrome wrote "arey woh movie wala gaana".
+    const vague = p.match(/^(?:(?:are|arey|arre) )?(?:that|the|woh|wo|vo|so) (?:new|naya|nayi|latest|old|purana|purani|famous|popular|movie|film)(?: wala| vala| wali)? (?:song|gaana|gana|track|one)$/) ||
       p.match(/^(?:new|newer|latest|old|older|other) one$/) ||
+      p.match(/^(?:wala|vala|wali) (?:song|gaana|gana)$/) ||
       p.match(/^(?:that|woh|wo|vo) (?:(.+?) )?(?:song|gaana|gana|track) (?:by|from|of) (.+)$/) ||
       p.match(/^(.+?) (?:ka|ki|ke) (?:woh|wo|vo) (?:song|gaana|gana|track)$/);
     if (vague) {

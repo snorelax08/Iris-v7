@@ -917,6 +917,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
           break;
 
+        // Parsed since Phase 1, executed in Phase 3: say so instead of "Unrecognized".
+        case 'shuffle_on':
+        case 'shuffle_off':
+        case 'repeat_track':
+        case 'repeat_context':
+        case 'repeat_off':
+          askUser("I understood that, but shuffle and repeat aren't wired up yet. They're coming next.", seq);
+          break;
+
         default:
           dlog(`Unrecognized command after wake word`, 'warn');
       }
