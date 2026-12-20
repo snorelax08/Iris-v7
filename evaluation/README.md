@@ -22,8 +22,8 @@ A row "passes" for `--check` when both `expected_intent` and `expected_type` mat
 | source | rows | review status |
 |---|---|---|
 | `curated_synthetic_seed` | 100 | reviewed seed set |
-| `iris_authored_expansion` | 100 | **provisional, needs human review** |
-| `phase0_coverage_expansion` | 22 | **provisional, needs human review**: shuffle/repeat, clarifying questions, negative constraints and the examples from the AI-integration vision |
+| `iris_authored_expansion` | 100 | human reviewed 2026-12-20 |
+| `phase0_coverage_expansion` | 22 | human reviewed 2026-12-20: shuffle/repeat, clarifying questions, negative constraints and the examples from the AI-integration vision |
 
 Cleanup applied on 2026-12-20, starting from the uploaded `iris_all_200_queries.csv`:
 - IRIS-093 repaired. An unquoted comma in "No, not that song" had shifted every column.
@@ -41,18 +41,18 @@ Added in Phase 0 (blank means "not labelled"; slots are scored only where filled
 | `expected_mood`, `expected_genre`, `expected_language`, `expected_activity`, `expected_era`, `expected_energy` | canonical keys from `LEXICON` in `shared/intent.js` (e.g. `chill`, `punjabi`, `workout`, `latest`, `upbeat`). Values not in the lexicon yet (`acoustic`, `instrumental`, `travel`, `rainy`) mark lexicon gaps. Several values are separated by `;` and any one counts as a match. |
 | `expected_exclude` | `dimension:value`, e.g. `genre:bollywood`, `mood:sad`, `artist:Arijit Singh`, `artist:current` |
 | `expected_reference` | what the request points at in the session: `currentTrack`, `lastTrack`, `currentArtist`, `currentAlbum`, `lastOptions`, `lastSuggestion`, `currentDiscovery` |
-| `eval_split` | `dev` or `test`. Stratified by category: within each category, the ~30% of rows with the lowest `sha1(id)` are `test`. Stable, so adding rows never moves existing ones. |
+| `eval_split` | `dev` or `test`, **frozen 2026-12-20**. Stratified by category: within each category, the ~30% of rows with the lowest `sha1(id)` are `test`. Tune only against `dev`. |
 
 Rows tagged "Assumes empty session context" expect a clarifying question because nothing in the conversation identifies the song.
 
 New `expected_type` values proposed for Phase 3, not implemented yet: `shuffle_on`, `shuffle_off`, `repeat_track`, `repeat_context`, `repeat_off`, with intents `SHUFFLE_ON`, `SHUFFLE_OFF`, `REPEAT_TRACK`, `REPEAT_CONTEXT`, `REPEAT_OFF`.
 
-## Label questions to settle during review
+## Label decisions (review of 2026-12-20: all labels kept as written)
 
-- Multi-preference rows: the seed labels choose the primary intent as activity > genre > mood. The slot columns carry the full meaning, so the primary label matters less.
-- IRIS-089 and IRIS-169 ("play that again"): PLAY_CONTEXT or RESTART_TRACK?
-- IRIS-154 ("dil ibadat") and IRIS-161 ("phir le aaya dil") are real song titles: lyrics or track?
-- IRIS-176 asks for option four when Iris shows three.
+- Multi-preference rows: primary intent follows activity > genre > mood. The slot columns carry the full meaning.
+- IRIS-089 and IRIS-169 ("play that again") stay PLAY_CONTEXT (replay the last track), not RESTART_TRACK.
+- IRIS-154 ("dil ibadat") and IRIS-161 ("phir le aaya dil") stay IDENTIFY_BY_LYRICS.
+- IRIS-176 ("option number four") stays SELECT_OPTION; the executor decides what to do when only three options exist.
 
 ## Baseline (development @ 915ac78, 2026-12-20)
 
