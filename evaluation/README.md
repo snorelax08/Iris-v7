@@ -73,3 +73,9 @@ New `expected_type` values proposed for Phase 3, not implemented yet: `shuffle_o
 | test split (held out) | 57/67 (85%) | 62/67 (93%) |
 
 The dev/test gap reflects rules written against dev failures. The held-out number is the honest one.
+
+## After Phase 4 (2026-12-20)
+
+Test split 58/67 intent (was 57/67), dev unchanged. The one new pass is IRIS-218 ("Now play more songs by that artist"). It is a held-out row, but it is also one of the example requests Atharwa set as a Phase 4 goal, so it was targeted on purpose. Read the +1 as "goal met", not as generalisation. IRIS-170 ("Wahi artist ka ek aur gaana") now plays the current artist (`PLAY_ARTIST` + `currentArtist`) but stays a miss against its `PLAY_CONTEXT` label.
+
+Phase 4 measures context at the execution-plan level in `test/context.test.js`: 22/24 dataset context and clarify rows resolve correctly against fixed session states. The two misses are compound sentences (IRIS-171, IRIS-175), left for the LLM fallback.

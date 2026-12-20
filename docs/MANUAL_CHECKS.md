@@ -64,5 +64,18 @@ Every control now reads the Iris player's own state afterwards. The debug log sa
 | 8 | "Iris, play some Coldplay" | Coldplay plays; `Verified: playing spotify:artist:…`. |
 | 9 | "Iris, pause" with nothing loaded (fresh page, no song yet) | Iris says the player doesn't show it, instead of pretending. |
 
+## AI integration, Phase 4: context and clarifying questions (real mic + Premium)
+
+| # | Say | Pass when |
+|---|---|---|
+| 1 | "Iris, play that song by Arijit", then "Iris, Kesariya" | Iris asks "Which Arijit song do you mean?", then Kesariya by Arijit plays. The log shows `Answer to the last question (song): "kesariya arijit"`. |
+| 2 | "Iris, play that Arijit song from Aashiqui 2", then "Iris, Tum Hi Ho" | Asks "Which Arijit song from Aashiqui 2?", then Tum Hi Ho plays. |
+| 3 | "Iris, play Believer", then "Iris, now play more songs by that artist" | Imagine Dragons plays as the artist context. |
+| 4 | "Iris, wahi artist ka ek aur gaana laga do" (while a song plays) | The current artist plays. |
+| 5 | Refresh the page, then "Iris, more songs by that artist", then "Iris, Lucky Ali" | Asks "Which artist do you mean?", then Lucky Ali plays. |
+| 6 | "Iris, play Stronger" (options show), then "Iris, jo abhi suggest kiya tha, uska second version play karo" | Option two plays. Without "second", Iris asks which option. |
+| 7 | "Iris, play sad happy songs" | Iris asks "Do you want it sad or happy?" and nothing plays. |
+| 8 | "Iris, play that song by Arijit", then "Iris, pause" | The music pauses; the answer rule never swallows a command. |
+
 Not covered yet: discovery ("upbeat Punjabi songs for the gym") and lyrics still go through the plain song search until Phases 5–6.
 

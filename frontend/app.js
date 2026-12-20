@@ -174,17 +174,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Phase 2: remember what is playing so "play that again", "a song from this
         // album" and "more by this artist" act on it instead of searching for the words.
-        if (track) {
-          const artist = (track.artists || [])[0] || {};
-          nowTrack = {
-            uri: track.uri,
-            name: track.name,
-            albumUri: track.album && track.album.uri ? track.album.uri : null,
-            artistUri: artist.uri || null,
-            artistName: artist.name || null,
-            contextUri: state.context && state.context.uri ? state.context.uri : null
-          };
-        }
+        if (track) nowTrack = IrisContext.trackFromState(state);
 
         nowPlayingEl.textContent = track
           ? `${track.name} — ${track.artists.map((a) => a.name).join(', ')}`
@@ -573,8 +563,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // A request that needs a question rather than a search ("woh movie wala gaana",
   // "play that again" with nothing played yet). Never turns the words into a search.
-  function askUser(message, seq) {
+  // Phase 4: the question Iris is waiting on, so a bare reply ("Kesariya") is read as
+  // its answer. Cleared by the next command, whatever it is.
+  let awaiting = null;
+
+  function askUser(message, seq, waitFor) {
     if (seq !== commandSeq) return;
+    if (waitFor) awaiting = Object.assign({ at: Date.now() }, waitFor);
     dlog(`Clarify: ${message}`, 'warn');
     resolvedUi({ action: 'clarify', message, options: [], alternatives: [] });
   }
@@ -629,85 +624,27 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Returns true when the intent was handled here; false sends it down the existing
   // track-search path (plain songs, discovery and lyrics until Phases 5-6).
+  // Phase 4: the reference rules live in frontend/context.js (tested offline);
+  // this only carries out the plan. Returns false when the normal search should run.
   async function handleStructured(intent, seq, commandId) {
-    const refs = intent.references || [];
-    const ent = intent.entities || {};
-    const has = (r) => refs.includes(r);
-
-    switch (intent.intent) {
-      case 'PLAY_ARTIST':
-      case 'SEARCH_ARTIST': {
-        if (has('currentArtist') || ent.artistRef) {
-          if (nowTrack && nowTrack.artistUri) {
-            await playResolved({ kind: 'artist', uri: nowTrack.artistUri, name: nowTrack.artistName || 'this artist', artists: ['Artist'] }, seq, commandId);
-          } else askUser('Play something first, then ask for more by that artist.', seq);
-          return true;
-        }
-        if (!ent.artist) return false;
-        await resolveCollectionAndPlay({ kind: 'artist', query: ent.artist }, seq, commandId);
+    const opts = pendingOptions();
+    const p = IrisContext.plan(intent, { now: nowTrack, options: opts, current: pending.current });
+    switch (p.do) {
+      case 'play': {
+        const i = opts.indexOf(p.target);
+        if (i >= 0) pending.current = i;
+        await playResolved(p.target, seq, commandId);
         return true;
       }
-      case 'PLAY_ALBUM':
-      case 'SEARCH_ALBUM': {
-        if (ent.artistRef) {
-          if (nowTrack && nowTrack.artistName) {
-            await resolveCollectionAndPlay({ kind: 'album', artist: nowTrack.artistName }, seq, commandId);
-          } else askUser('Which artist do you mean?', seq);
-          return true;
-        }
-        if (!ent.title && !ent.artist) return false;
-        await resolveCollectionAndPlay({ kind: 'album', title: ent.title || '', artist: ent.artist || '' }, seq, commandId);
+      case 'collection':
+        await resolveCollectionAndPlay(p.request, seq, commandId);
         return true;
-      }
-      case 'PLAY_PLAYLIST':
-      case 'SEARCH_PLAYLIST': {
-        const title = ent.title || intent.query;
-        if (!title || title === 'playlist') return false;
-        await resolveCollectionAndPlay({ kind: 'playlist', title, owner: ent.owner || '' }, seq, commandId);
+      case 'resume':
+        await runControl(commandId, 'resume', 'resume', undefined, seq);
         return true;
-      }
-      case 'PLAY_CONTEXT': {
-        if (has('lastTrack') || has('currentTrack')) {
-          if (!nowTrack) { askUser('Nothing has played yet. Which song do you want?', seq); return true; }
-          if (has('currentTrack') && !has('lastTrack')) {
-            await trackCommandAction(commandId, 'resume', () => SpotifyController.resume());
-            return true;
-          }
-          await playResolved({ uri: nowTrack.uri, albumUri: nowTrack.albumUri, name: nowTrack.name, artists: [nowTrack.artistName || ''] }, seq, commandId);
-          return true;
-        }
-        if (has('currentAlbum')) {
-          if (nowTrack && nowTrack.albumUri) {
-            await playResolved({ kind: 'album', uri: nowTrack.albumUri, name: 'this album', artists: ['Album'] }, seq, commandId);
-          } else askUser('Which album do you mean?', seq);
-          return true;
-        }
-        if (has('currentPlaylist')) {
-          if (nowTrack && nowTrack.contextUri && /:playlist:/.test(nowTrack.contextUri)) {
-            await playResolved({ kind: 'playlist', uri: nowTrack.contextUri, name: 'this playlist', artists: ['Playlist'] }, seq, commandId);
-          } else askUser('Which playlist do you mean?', seq);
-          return true;
-        }
-        if (has('lastOptions') || has('lastSuggestion')) {
-          const opts = pendingOptions();
-          const idx = pending.current >= 0 ? pending.current : 0;
-          if (opts[idx]) {
-            pending.current = idx;
-            await playResolved(opts[idx], seq, commandId);
-          } else askUser("There's nothing to pick from right now. Which song do you want?", seq);
-          return true;
-        }
-        askUser('Which one do you mean?', seq);
+      case 'ask':
+        askUser(p.message, seq, p.awaiting);
         return true;
-      }
-      case 'DISCOVER_SIMILAR': {
-        // "more like this" needs the discovery engine (Phase 5); don't search the words.
-        if (refs.length) {
-          askUser("I can't find similar songs yet. Name an artist or a mood instead.", seq);
-          return true;
-        }
-        return false;
-      }
       default:
         return false;
     }
@@ -763,7 +700,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const seq = ++commandSeq;
     const commandId = createCommandId();
 
-    const intent = AkonIntent.extractIntent(command);
+    // Phase 4: a bare reply to Iris's last question is read as its answer.
+    const intent = IrisContext.answer(AkonIntent.extractIntent(command), awaiting, Date.now());
+    awaiting = null;
+    if (intent.answered) dlog(`Answer to the last question (${intent.answered}): "${intent.query}"`);
     const category = commandCategory(intent.type);
 
     const isTapped = fullTranscript.includes("(tapped)");
@@ -898,7 +838,7 @@ document.addEventListener('DOMContentLoaded', () => {
           break;
 
         case 'clarify':
-          askUser(intent.question || 'Which one do you mean?', seq);
+          await handleStructured(intent, seq, commandId);
           break;
 
         case 'unmute':

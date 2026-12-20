@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — AI integration, Phase 4 (context and clarifying questions)
+
+No new dependencies.
+
+- `frontend/context.js` (new, pure): the reference rules that were inline in `app.js` (that again, this album, this playlist, uska, the options on screen) plus the new ones. `app.js` only carries out the plan it returns.
+- Replies to Iris's questions: after "Which Arijit song do you mean?", a bare "Kesariya" is searched as "kesariya arijit"; after "Which artist do you mean?", the reply plays as an artist. A real command always wins, and the question expires after one reply or 30 s.
+- "More songs by that artist", "wahi artist ka ek aur gaana", "isi singer ke aur gaane" play the current artist; with nothing playing, Iris asks which artist.
+- "The one you suggested" picks the named option ("uska second version"), plays the only option, or asks which when several are on screen (it used to pick the first silently).
+- Opposite wishes ("sad happy songs", "upbeat but slow") get a question instead of keeping the first word. Real combinations like "sad romantic" are left alone.
+- Vague requests keep what was said: "Which Arijit song from Aashiqui 2?".
+- `test/context.test.js`: 22/24 dataset context + clarify rows resolve correctly against fixtures (exit bar 85%), plus multi-turn dialogs; 7 new smoke checks (171/171). Held-out parser 58/67 (+1, IRIS-218, an intended Phase 4 goal; see `evaluation/README.md`).
+
 ## Unreleased — AI integration, Phase 3 (verified playback, shuffle, repeat)
 
 No new dependencies, no new scopes (`user-modify-playback-state` already covers shuffle/repeat).

@@ -405,6 +405,42 @@ module.exports = async function scenarios(browser, h) {
     await ctx.close();
   }
 
+  // ---------------------------------------------------------------- Phase 4: context + clarifying questions
+  {
+    const { page, ctx, state } = await newPage(browser);
+    await waitFor(async () => (await text(page, '#listeningStatus')) === 'Player ready');
+    await waitFor(() => bodyHas(page, 'phase-idle'));
+    await page.mouse.click(5, 895);
+    const hint = async () => (await text(page, '#phaseCaption') || '') + ' ' + (await text(page, '#matchHint') || '');
+    const curUri = () => page.evaluate(() => window.__player && window.__player.state && window.__player.state.track_window.current_track.uri);
+
+    // Iris asks, the user answers with just the song name: the answer keeps "Arijit".
+    await say(page, 'iris play that song by arijit');
+    check(await waitFor(async () => /Which Arijit song/.test(await hint())), 'phase4: "that song by Arijit" asks which one');
+    check(state.resolves.length === 0, 'phase4: the question searches nothing');
+    await say(page, 'iris kesariya');
+    check(await waitFor(() => state.resolves.includes('kesariya arijit')), `phase4: the answer is searched with the artist (${JSON.stringify(state.resolves)})`);
+
+    // A command after a question is still a command.
+    await say(page, 'iris play that song by arijit');
+    await waitFor(async () => /Which Arijit song/.test(await hint()));
+    const n = state.resolves.length;
+    await say(page, 'iris pause');
+    check(await waitFor(async () => (await calls(page)).includes('pause')) && state.resolves.length === n, 'phase4: "pause" after a question pauses');
+
+    // More by the artist playing now.
+    await say(page, 'iris play believer');
+    await waitFor(async () => (await curUri()) === 'spotify:track:believer');
+    await say(page, 'iris now play more songs by that artist');
+    check(await waitFor(async () => (await curUri()) === 'spotify:artist:imaginedragons'), 'phase4: "more songs by that artist" plays the current artist');
+
+    // Opposite wishes get a question.
+    await say(page, 'iris play sad happy songs');
+    check(await waitFor(async () => /sad or happy/.test(await hint())), 'phase4: "sad happy songs" asks which');
+    check(state.errors.length === 0, `phase4: no page errors ${state.errors.join(' | ')}`);
+    await ctx.close();
+  }
+
   // ---------------------------------------------------------------- reduced motion + eye render
   {
     const { page, ctx, state } = await newPage(browser, { reducedMotion: 'reduce' });

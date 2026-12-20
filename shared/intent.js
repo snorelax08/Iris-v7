@@ -406,6 +406,7 @@
     const matched = [];
     const used = new Array(tokens.length).fill(false);
     const exclude = [];
+    const conflicts = [];
 
     // Greedy longest-window match so "old school" beats "old", "lo fi" beats nothing.
     for (let size = MAX_TERM_TOKENS; size >= 1; size--) {
@@ -422,10 +423,17 @@
         const before = tokens.slice(Math.max(0, i - 3), i);
         if (before.some(function (w) { return NEGATORS.has(w); })) {
           exclude.push(hit.dim + ':' + hit.canon);
-        } else if (preferences[hit.dim] === undefined) {
-          // One canonical value per dimension: the first (longest) match wins.
-          preferences[hit.dim] = hit.canon;
-          labels[hit.dim] = hit.label;
+        } else {
+          // Phase 4: opposite wishes ("sad happy", "upbeat but slow") get a question
+          // instead of silently keeping the first one.
+          for (const d in preferences) {
+            if (opposed(d + ':' + preferences[d], hit.dim + ':' + hit.canon)) conflicts.push([labels[d], hit.label]);
+          }
+          if (preferences[hit.dim] === undefined) {
+            // One canonical value per dimension: the first (longest) match wins.
+            preferences[hit.dim] = hit.canon;
+            labels[hit.dim] = hit.label;
+          }
         }
         used[i] = true;
         for (let k = 1; k < size; k++) used[i + k] = true;
@@ -442,7 +450,17 @@
       residual.push(tokens[i]);
     }
 
-    return { preferences: preferences, labels: labels, terms: matched, residual: residual, marker: marker, tokens: tokens, exclude: exclude };
+    return { preferences: preferences, labels: labels, terms: matched, residual: residual, marker: marker, tokens: tokens, exclude: exclude, conflicts: conflicts };
+  }
+
+  // Pairs that can't both be true of one song. "Sad romantic" is a real request, so
+  // only clear opposites are listed.
+  const OPPOSITES = [
+    ['mood:happy', 'mood:sad'], ['mood:chill', 'mood:energetic'],
+    ['energy:slow', 'energy:upbeat'], ['energy:slow', 'mood:energetic']
+  ];
+  function opposed(a, b) {
+    return OPPOSITES.some(function (p) { return (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a); });
   }
 
   function hasPreferences(preferences) {
@@ -751,6 +769,10 @@
   }
 
   function discoveryResult(text, pref, opts) {
+    if (pref.conflicts && pref.conflicts.length) {
+      const c = pref.conflicts[0];
+      return clarify(`Do you want it ${c[0].toLowerCase()} or ${c[1].toLowerCase()}?`, { query: cleanPhrase(text), entities: { conflict: c } });
+    }
     const preferences = pref.preferences;
     const confidence = opts.confidence || 0.85;
     return out({
@@ -971,7 +993,10 @@
     }
     // Something Iris suggested earlier: "jo abhi suggest kiya tha ...".
     if (/\b(?:jo|that|what) (?:abhi |you |tumne |aapne )?(?:suggest|suggested|recommend|recommended)\b/.test(p)) {
-      return ctx(['lastSuggestion'], 0.7);
+      // Phase 4: "uska second version" names which one; without it Iris asks.
+      const ord = p.match(/\b(first|second|third|1st|2nd|3rd|pehla|pehli|dusra|doosra|dusri|teesra|tisra)\b/);
+      const index = ord ? { first: 0, '1st': 0, pehla: 0, pehli: 0, second: 1, '2nd': 1, dusra: 1, doosra: 1, dusri: 1, third: 2, '3rd': 2, teesra: 2, tisra: 2 }[ord[1]] : undefined;
+      return ctx(['lastSuggestion'], 0.7, index === undefined ? {} : { entities: { index: index } });
     }
 
     // Similar to what is playing: "more songs like this", "iske jaise aur gaane".
@@ -985,6 +1010,16 @@
     if (vibe) {
       const exclude = vibe[1] && /\b(?:different|another|dusra|doosra|alag) (?:singer|artist)\b/.test(vibe[1]) ? ['artist:current'] : [];
       return out({ type: 'play_song', intent: 'DISCOVER_SIMILAR', query: p, implicit: false, references: ['currentDiscovery'], exclude: exclude, confidence: 0.8 });
+    }
+
+    // Phase 4: more by the artist playing now: "more songs by that artist",
+    // "wahi artist ka ek aur gaana", "isi singer ke aur gaane".
+    if (/^(?:now )?(?:play )?(?:some )?(?:more|another|other|ek aur|aur|kuch aur)(?: songs?| tracks?| music| gaane| gaana)? (?:by|from|of) (?:that|this|the same|same) (?:artist|singer|band)$/.test(p) ||
+      /^(?:wahi|wohi|usi|isi|same|us|is) (?:artist|singer|band) (?:ka|ki|ke) (?:(?:ek aur|aur|dusra|doosra|koi aur|kuch aur) )?(?:gaana|gana|gaane|song|songs)$/.test(p)) {
+      return out({
+        type: 'play_song', intent: 'PLAY_ARTIST', query: p, implicit: false,
+        entities: { artistRef: 'that artist' }, references: ['currentArtist'], confidence: 0.78
+      });
     }
 
     // Pronoun artist: "his latest song", "uska naya gaana".
@@ -1010,7 +1045,19 @@
       p.match(/^(?:that|woh|wo|vo) (?:(.+?) )?(?:song|gaana|gana|track) (?:by|from|of) (.+)$/) ||
       p.match(/^(.+?) (?:ka|ki|ke) (?:woh|wo|vo) (?:song|gaana|gana|track)$/);
     if (vague) {
-      return clarify('Which song do you mean?', { query: p, entities: { hint: p } });
+      // Phase 4: keep what the user did say, so their answer can be combined with it:
+      // "that song by Arijit" -> "Which Arijit song?" -> "Kesariya" -> "kesariya arijit".
+      const ent = { hint: p };
+      const by = p.match(/^(?:that|woh|wo|vo) (?:(.+?) )?(?:song|gaana|gana|track) (by|from|of) (.+)$/);
+      const ka = p.match(/^(.+?) (?:ka|ki|ke) (?:woh|wo|vo) (?:song|gaana|gana|track)$/);
+      if (by && by[2] === 'by') ent.artist = by[3];
+      if (by && by[2] !== 'by') { ent.from = by[3]; if (by[1]) ent.artist = by[1]; }
+      if (ka) ent.artist = ka[1].replace(ARTIST_LEAD, '');
+      const name = (w) => w.replace(/\b\w/g, (c) => c.toUpperCase());
+      const q = ent.artist && ent.from ? `Which ${name(ent.artist)} song from ${name(ent.from)}?`
+        : ent.artist ? `Which ${name(ent.artist)} song do you mean?`
+          : ent.from ? `Which song from ${name(ent.from)}?` : 'Which song do you mean?';
+      return clarify(q, { query: p, entities: ent });
     }
 
     // The user's own playlist: "my workout playlist" (not a workout discovery).

@@ -1,0 +1,151 @@
+/**
+ * IrisContext (Phase 4): what "that", "this", "uska" and a follow-up answer refer to.
+ *
+ * Pure logic, no SDK, DOM or network: app.js keeps the state and executes the plan; the
+ * tests run the same rules in Node against fixtures (test/context.test.js).
+ *
+ *   trackFromState(sdkState)        -> the "now" snapshot app.js remembers
+ *   plan(intent, snap)              -> what to do for a reference / clarify intent
+ *   answer(intent, awaiting, nowMs) -> rewrite the reply to Iris's last question
+ *
+ * snap = { now: trackFromState(...) | null, options: [...shown options], current: index }
+ * A plan is one of:
+ *   { do: 'play', target }       target is a track or { kind, uri, name } context
+ *   { do: 'collection', request } POST /api/collection
+ *   { do: 'resume' }
+ *   { do: 'ask', message, awaiting? }
+ *   { do: 'none' }               not a reference: the normal song search handles it
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.IrisContext = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // An unanswered question stops applying after this long, or after one reply.
+  const AWAIT_MS = 30000;
+
+  function trackFromState(state) {
+    const track = state && state.track_window && state.track_window.current_track;
+    if (!track) return null;
+    const artist = (track.artists || [])[0] || {};
+    return {
+      uri: track.uri,
+      name: track.name,
+      albumUri: track.album && track.album.uri ? track.album.uri : null,
+      artistUri: artist.uri || null,
+      artistName: artist.name || null,
+      contextUri: state.context && state.context.uri ? state.context.uri : null
+    };
+  }
+
+  const ask = (message, awaiting) => (awaiting ? { do: 'ask', message, awaiting } : { do: 'ask', message });
+  const play = (target) => ({ do: 'play', target });
+
+  function plan(intent, snap) {
+    const refs = intent.references || [];
+    const ent = intent.entities || {};
+    const has = (r) => refs.includes(r);
+    const now = (snap && snap.now) || null;
+    const options = (snap && snap.options) || [];
+
+    switch (intent.intent) {
+      case 'PLAY_ARTIST':
+      case 'SEARCH_ARTIST':
+        if (has('currentArtist') || ent.artistRef) {
+          if (now && now.artistUri) return play({ kind: 'artist', uri: now.artistUri, name: now.artistName || 'this artist', artists: ['Artist'] });
+          return ask('Which artist do you mean?', { kind: 'artist' });
+        }
+        if (!ent.artist) return { do: 'none' };
+        return { do: 'collection', request: { kind: 'artist', query: ent.artist } };
+
+      case 'PLAY_ALBUM':
+      case 'SEARCH_ALBUM':
+        if (ent.artistRef) {
+          if (now && now.artistName) return { do: 'collection', request: { kind: 'album', artist: now.artistName } };
+          return ask('Which artist do you mean?', { kind: 'artist' });
+        }
+        if (!ent.title && !ent.artist) return { do: 'none' };
+        return { do: 'collection', request: { kind: 'album', title: ent.title || '', artist: ent.artist || '' } };
+
+      case 'PLAY_PLAYLIST':
+      case 'SEARCH_PLAYLIST': {
+        const title = ent.title || intent.query;
+        if (!title || title === 'playlist') return { do: 'none' };
+        return { do: 'collection', request: { kind: 'playlist', title, owner: ent.owner || '' } };
+      }
+
+      case 'PLAY_CONTEXT':
+        if (has('lastTrack') || has('currentTrack')) {
+          if (!now) return ask('Nothing has played yet. Which song do you want?', { kind: 'song' });
+          if (has('currentTrack') && !has('lastTrack')) return { do: 'resume' };
+          return play({ uri: now.uri, albumUri: now.albumUri, name: now.name, artists: [now.artistName || ''] });
+        }
+        if (has('currentAlbum')) {
+          if (now && now.albumUri) return play({ kind: 'album', uri: now.albumUri, name: 'this album', artists: ['Album'] });
+          return ask('Which album do you mean?', { kind: 'album' });
+        }
+        if (has('currentPlaylist')) {
+          if (now && now.contextUri && /:playlist:/.test(now.contextUri)) return play({ kind: 'playlist', uri: now.contextUri, name: 'this playlist', artists: ['Playlist'] });
+          return ask('Which playlist do you mean?', { kind: 'playlist' });
+        }
+        if (has('lastOptions') || has('lastSuggestion')) {
+          if (!options.length) return ask("There's nothing to pick from right now. Which song do you want?", { kind: 'song' });
+          if (typeof ent.index === 'number') {
+            return options[ent.index] ? play(options[ent.index]) : ask(`There are only ${options.length} options. Which one?`);
+          }
+          // "Haan yehi wala" accepts the option on screen.
+          if (has('lastOptions')) return play(options[snap.current >= 0 ? snap.current : 0]);
+          // "The one you suggested" with several on screen: don't guess.
+          if (options.length === 1) return play(options[0]);
+          return ask('Which one: option one, two or three?');
+        }
+        return ask('Which one do you mean?', { kind: 'song' });
+
+      case 'DISCOVER_SIMILAR':
+        // "More like this" needs the discovery engine (Phase 5); don't search the words.
+        if (refs.length) return ask("I can't find similar songs yet. Name an artist or a mood instead.");
+        return { do: 'none' };
+
+      case 'CLARIFY_REQUEST': {
+        const e = intent.entities || {};
+        // Only a "which song" question can take a free-text answer; "volume max or the
+        // song Maximum?" and "sad or happy?" are answered with a fresh command.
+        const awaiting = /^Which\b/.test(intent.question || '') ? { kind: 'song', artist: e.artist || '', from: e.from || '' } : null;
+        return ask(intent.question || 'Which one do you mean?', awaiting);
+      }
+
+      default:
+        return { do: 'none' };
+    }
+  }
+
+  /**
+   * The reply to Iris's last question. Only a plain song request (what a free-text
+   * answer parses as) is rewritten; any real command ("pause", "option two") wins.
+   * awaiting = { kind: 'song'|'artist'|'album'|'playlist', artist?, from?, at }
+   */
+  function answer(intent, awaiting, nowMs) {
+    if (!awaiting || nowMs - awaiting.at > AWAIT_MS) return intent;
+    if (!intent || intent.type !== 'play_song' || intent.intent !== 'PLAY_TRACK' || !intent.query) return intent;
+    const q = intent.query;
+    const reply = Object.assign({}, intent, { implicit: false, answered: awaiting.kind });
+    switch (awaiting.kind) {
+      case 'song': {
+        // Keep what the first request already said: "that song by Arijit" + "Kesariya".
+        const extra = [awaiting.artist, awaiting.from].filter((w) => w && !q.includes(w.toLowerCase()));
+        return Object.assign(reply, { query: [q].concat(extra).join(' ') });
+      }
+      case 'artist':
+        return Object.assign(reply, { intent: 'PLAY_ARTIST', entities: { collection: 'artist', artist: q } });
+      case 'album':
+        return Object.assign(reply, { intent: 'PLAY_ALBUM', entities: { collection: 'album', title: q } });
+      case 'playlist':
+        return Object.assign(reply, { intent: 'PLAY_PLAYLIST', entities: { collection: 'playlist', title: q } });
+      default:
+        return intent;
+    }
+  }
+
+  return { trackFromState, plan, answer, AWAIT_MS };
+});
