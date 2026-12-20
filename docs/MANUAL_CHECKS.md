@@ -78,5 +78,29 @@ Every control now reads the Iris player's own state afterwards. The debug log sa
 | 8 | "Iris, play that song by Arijit", then "Iris, pause" | The music pauses; the answer rule never swallows a command. |
 | 9 | "Iris, play Kesariya", then "Iris, play Believer", then "Iris, previous song" | Kesariya plays again; the log shows `Back to the song before the last play`. Repeat with the dock's previous button. |
 
-Not covered yet: discovery ("upbeat Punjabi songs for the gym") and lyrics still go through the plain song search until Phases 5–6.
+## AI integration, Phase 5: discovery (real mic + Premium, rated by you)
+
+Discovery has no single right answer, so this is a rating, not pass/fail. For each request, listen to the first 5 songs (say "next" to skip through) and score 1–5 on each of:
+- **Fits:** does it match what you asked for?
+- **Language:** is it in the language you asked for (or implied)?
+- **Respected:** were the "not X" / "X ke alawa" parts kept out?
+
+The debug log shows `Discover "<label>" -> play, N songs (playlists: …; seeds: …)` so you can see where the songs came from. Target: an average of 4/5 or better.
+
+| # | Say | Fits | Language | Respected |
+|---|---|---|---|---|
+| 1 | "Iris, play upbeat Punjabi songs for the gym" | | | n/a |
+| 2 | "Iris, koi romantic Hindi song chalao" | | | n/a |
+| 3 | "Iris, I'm feeling low. Play something romantic but not too sad" | | | |
+| 4 | "Iris, play something energetic, preferably Hindi, but not the usual Bollywood songs" | | | |
+| 5 | "Iris, kuch romantic chalao but Arijit ke alawa" | | | |
+| 6 | "Iris, play some lo-fi music for study" | | n/a | n/a |
+| 7 | "Iris, play 90s Bollywood romantic songs" | | | n/a |
+| 8 | "Iris, play something like The Weeknd" | | | n/a |
+| 9 | While a song plays: "Iris, play more songs like this" | | | n/a |
+| 10 | After #1: "Iris, same vibe, but choose a different singer" | | | |
+| 11 | "Iris, shaam ke liye relaxing ghazals chalao" | | | n/a |
+| 12 | "Iris, play sad happy songs" | Iris should ask "sad or happy?" and play nothing | | |
+
+Not covered yet: lyrics ("the song that goes 'tum hi ho'") still go through the plain song search until Phase 6.
 

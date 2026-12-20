@@ -8,10 +8,12 @@
  *   plan(intent, snap)              -> what to do for a reference / clarify intent
  *   answer(intent, awaiting, nowMs) -> rewrite the reply to Iris's last question
  *
- * snap = { now: trackFromState(...) | null, options: [...shown options], current: index }
+ * snap = { now: trackFromState(...) | null, options: [...shown options], current: index,
+ *          discovery: the last discover request | null }
  * A plan is one of:
  *   { do: 'play', target }       target is a track or { kind, uri, name } context
  *   { do: 'collection', request } POST /api/collection
+ *   { do: 'discover', request }   POST /api/discover (Phase 5)
  *   { do: 'resume' }
  *   { do: 'ask', message, awaiting? }
  *   { do: 'none' }               not a reference: the normal song search handles it
@@ -41,6 +43,7 @@
 
   const ask = (message, awaiting) => (awaiting ? { do: 'ask', message, awaiting } : { do: 'ask', message });
   const play = (target) => ({ do: 'play', target });
+  const discover = (request) => ({ do: 'discover', request: Object.assign({ preferences: {}, exclude: [] }, request) });
 
   function plan(intent, snap) {
     const refs = intent.references || [];
@@ -102,10 +105,46 @@
         }
         return ask('Which one do you mean?', { kind: 'song' });
 
-      case 'DISCOVER_SIMILAR':
-        // "More like this" needs the discovery engine (Phase 5); don't search the words.
-        if (refs.length) return ask("I can't find similar songs yet. Name an artist or a mood instead.");
+      case 'DISCOVER_SIMILAR': {
+        // Phase 5: "something like The Weeknd", "more songs like this", "same vibe, but a
+        // different singer". Similar = the artist's own tags in the seed list.
+        const last = snap && snap.discovery;
+        if (ent.similarTo) return discover({ similarTo: ent.similarTo, preferences: intent.preferences || {} });
+        if (has('currentDiscovery')) {
+          const other = (intent.exclude || []).includes('artist:current');
+          if (last) {
+            const exclude = (last.exclude || []).concat(other && now && now.artistName ? [`artist:${now.artistName}`] : []);
+            return discover(Object.assign({}, last, { exclude }));
+          }
+          if (now && now.artistName) return discover({ similarTo: now.artistName, excludeSimilar: other });
+          return ask('What kind of music do you want?');
+        }
+        if (has('currentTrack')) {
+          if (now && now.artistName) return discover({ similarTo: now.artistName });
+          return ask('Play something first, then ask for more like it.');
+        }
         return { do: 'none' };
+      }
+
+      case 'DISCOVER_BY_MOOD':
+      case 'DISCOVER_BY_GENRE':
+      case 'DISCOVER_BY_ACTIVITY':
+      case 'DISCOVER_BY_LANGUAGE':
+      case 'DISCOVER_BY_ERA':
+      case 'REFINE_CURRENT_DISCOVERY': {
+        // A refinement ("more upbeat", "Hindi mein") changes the last discovery; with
+        // none, it is a fresh one.
+        const last = intent.intent === 'REFINE_CURRENT_DISCOVERY' && snap && snap.discovery;
+        const prefs = Object.assign({}, last ? last.preferences : {}, intent.preferences || {});
+        const exclude = (last ? last.exclude || [] : []).concat(intent.exclude || [])
+          .map((e) => (e === 'artist:current' ? (now && now.artistName ? `artist:${now.artistName}` : null) : e))
+          .filter(Boolean);
+        if (!Object.keys(prefs).length) {
+          if (last) return discover(last);
+          return ask('What kind of music do you want?');
+        }
+        return discover({ preferences: prefs, exclude, similarTo: last ? last.similarTo : undefined });
+      }
 
       case 'CLARIFY_REQUEST': {
         const e = intent.entities || {};

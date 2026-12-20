@@ -463,6 +463,38 @@ module.exports = async function scenarios(browser, h) {
     await ctx.close();
   }
 
+  // ---------------------------------------------------------------- Phase 5: discovery
+  {
+    const { page, ctx, state } = await newPage(browser);
+    await waitFor(async () => (await text(page, '#listeningStatus')) === 'Player ready');
+    await waitFor(() => bodyHas(page, 'phase-idle'));
+    await page.mouse.click(5, 895);
+    const api = () => page.evaluate(() => window.__api.slice());
+    const curUri = () => page.evaluate(() => window.__player && window.__player.state && window.__player.state.track_window.current_track.uri);
+    const last = () => state.discovers[state.discovers.length - 1] || {};
+
+    await say(page, 'iris play upbeat punjabi songs for the gym');
+    check(await waitFor(() => state.discovers.length === 1), 'phase5: a mood/genre/activity request asks /api/discover');
+    const d = last();
+    check(d.preferences && d.preferences.activity === 'workout' && d.preferences.energy === 'upbeat' && d.preferences.genre === 'punjabi', `phase5: all three wishes are sent (${JSON.stringify(d.preferences)})`);
+    check(state.resolves.length === 0, 'phase5: discovery is not a song-title search');
+    check(await waitFor(async () => (await api()).some((l) => /PUT \/me\/player\/play\?device_id=fake-device/.test(l))) && await waitFor(async () => (await curUri()) === 'spotify:track:disc0'), 'phase5: the queue plays on this device');
+
+    await say(page, 'iris same vibe but choose a different singer');
+    check(await waitFor(() => state.discovers.length === 2), 'phase5: "same vibe" runs discovery again');
+    const d2 = last();
+    const singer = await page.evaluate(() => window.__player.state.track_window.current_track.artists[0].name);
+    check(d2.preferences && d2.preferences.genre === 'punjabi' && (d2.exclude || []).includes(`artist:${singer}`), `phase5: same wishes, current singer excluded (${JSON.stringify(d2)})`);
+
+    await say(page, 'iris play more songs like this');
+    check(await waitFor(() => state.discovers.length === 3 && last().similarTo), `phase5: "more like this" asks for songs like the current artist (${JSON.stringify(last())})`);
+
+    await say(page, 'iris kuch romantic chalao but arijit ke alawa');
+    check(await waitFor(() => state.discovers.length === 4 && (last().exclude || []).includes('artist:arijit')), `phase5: "Arijit ke alawa" leaves Arijit out (${JSON.stringify(last())})`);
+    check(state.errors.length === 0, `phase5: no page errors ${state.errors.join(' | ')}`);
+    await ctx.close();
+  }
+
   // ---------------------------------------------------------------- reduced motion + eye render
   {
     const { page, ctx, state } = await newPage(browser, { reducedMotion: 'reduce' });

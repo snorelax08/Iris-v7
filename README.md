@@ -420,6 +420,7 @@ The test script currently runs:
 5. `node test/collections.test.js` — artist / album / playlist lookup (`POST /api/collection`) against a mock catalog.
 6. `node test/verify.test.js` — Phase 3 "done only when the player state matches" rules against a fake state stream.
 7. `node test/context.test.js` — Phase 4 references ("that", "uska", "the one you suggested") and replies to Iris's questions, against fixed session states.
+8. `node test/discovery.test.js` — Phase 5 discovery: every dataset discovery row's plan honours its slots and exclusions; the queue stays varied on a mock catalog.
 
 Run an individual suite with:
 
@@ -431,6 +432,7 @@ node test/duck.test.js
 node test/collections.test.js
 node test/verify.test.js
 node test/context.test.js
+node test/discovery.test.js
 ```
 
 These automated tests do not, by themselves, prove that every parser intent is integrated with a live Spotify execution path. Perform manual testing with a connected Spotify account as well.

@@ -77,7 +77,7 @@ const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 't
 async function newPage(browser, { loggedIn = true, viewport = { width: 1440, height: 900 }, statusFailures = 0, reducedMotion = 'no-preference', firstRunDone = true, init = [] } = {}) {
   const ctx = await browser.newContext({ viewport, reducedMotion, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
-  const state = { resolves: [], collections: [], statusCalls: 0, errors: [] };
+  const state = { resolves: [], collections: [], discovers: [], statusCalls: 0, errors: [] };
   page.on('pageerror', (e) => state.errors.push(String(e)));
   // App log lines ([Iris] ...) at level error are expected in failure scenarios; real exceptions are not.
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|^\[Iris\]/.test(m.text())) state.errors.push(m.text()); });
@@ -120,6 +120,16 @@ async function newPage(browser, { loggedIn = true, viewport = { width: 1440, hei
       state.collections.push(body);
       await new Promise((res) => setTimeout(res, 60));
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(collection(body)) });
+    }
+    if (p === '/api/discover') {
+      // Phase 5: the real planner (backend/music/discovery.js) is tested in Node; here a
+      // fixed queue stands in for Spotify.
+      const body = JSON.parse(req.postData() || '{}');
+      state.discovers.push(body);
+      const tracks = Array.from({ length: 12 }, (_, i) => ({ uri: `spotify:track:disc${i}`, name: `Discovered ${i}`, artists: [`Artist ${i % 6}`] }));
+      const label = Object.values(body.preferences || {}).join(' ') || `like ${body.similarTo}`;
+      await new Promise((res) => setTimeout(res, 60));
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ action: 'play', tracks, label, message: `Playing ${label}: 12 songs.`, debug: { ms: 5, playlists: ['fake'], seeds: [] } }) });
     }
     let file = p === '/' ? '/index.html' : p;
     const full = file.startsWith('/shared/') ? path.join(ROOT, file) : path.join(ROOT, 'frontend', file);

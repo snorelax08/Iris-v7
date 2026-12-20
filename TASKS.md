@@ -13,7 +13,9 @@
 - [ ] Combined local check of Phases 1–2 on a real Premium account (`docs/MANUAL_CHECKS.md`, AI integration section)
 - [x] Phase 3: verified playback + shuffle/repeat (code + tests; real-account matrix in docs/MANUAL_CHECKS.md still to run)
 - [x] Phase 4: conversational context + clarifying questions (code + tests; real-account checks in docs/MANUAL_CHECKS.md still to run)
-- [ ] Next: LLM bake-off gate (compound sentences like "isko hatao aur koi doosra gaana lagao"), then discovery (Phase 5), lyrics (Phase 6)
+- [x] Phase 5: discovery without the Recommendations API (code + offline tests; real-account rating in docs/MANUAL_CHECKS.md still to run)
+- [ ] Next: lyrics (Phase 6); LLM bake-off gate (compound sentences like "isko hatao aur koi doosra gaana lagao") needs a provider choice
+- [ ] Seed list (`backend/music/discovery-seeds.json`) is hand-made: grow it from real use
 
 ### UI later (Atharwa, 2026-12-20; not now)
 

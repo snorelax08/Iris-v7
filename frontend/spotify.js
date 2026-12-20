@@ -317,6 +317,27 @@ const SpotifyController = (() => {
     return ok;
   }
 
+  // Phase 5: a discovery queue. A list of uris (no context) so next/previous walk it.
+  async function playUris(uris) {
+    await ensureActiveDevice();
+    if (!deviceId || !uris || !uris.length) return false;
+    freshPending = true;
+    const attempt = () =>
+      apiRequest(`https://api.spotify.com/v1/me/player/play?device_id=${deviceId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ uris: uris.slice(0, 50), position_ms: 0 })
+      });
+    let res = await attempt();
+    if (!(res.ok || res.status === 204 || res.status === 202)) {
+      log(`Play queue failed (status ${res.status}) — retrying once`, 'warn');
+      await sleep(500);
+      res = await attempt();
+    }
+    const ok = res.ok || res.status === 204 || res.status === 202;
+    log(ok ? `Playing a queue of ${uris.length} songs` : `Play queue failed after retry (status ${res.status})`, ok ? 'info' : 'error');
+    return ok;
+  }
+
   // Phase 2: "restart" / "ye gaana dobara". SDK seek first (acts on this exact device).
   async function restart() {
     if (player) {
@@ -576,6 +597,7 @@ const SpotifyController = (() => {
     init,
     playTrack,
     playContext,
+    playUris,
     restart,
     pause,
     resume,

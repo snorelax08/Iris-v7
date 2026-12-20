@@ -4,8 +4,9 @@
 const express = require('express');
 const { getValidAccessToken } = require('../auth');
 const { resolveSong } = require('../music/resolver');
-const { searchTracks, searchSpotify, getMyPlaylists } = require('../music/spotifySearch');
+const { searchTracks, searchSpotify, getMyPlaylists, getPlaylistItems } = require('../music/spotifySearch');
 const { resolveCollection } = require('../music/collections');
+const discovery = require('../music/discovery');
 const llm = require('../music/llm');
 const { extractIntent } = require('../../shared/intent');
 
@@ -100,6 +101,37 @@ router.post('/collection', async (req, res) => {
   } catch (err) {
     const status = err.status === 401 ? 401 : 502;
     console.error('[Iris:collection] failed:', err.message);
+    res.status(status).json({ error: err.message });
+  }
+});
+
+// Phase 5: mood / genre / language / activity discovery -> a queue of track uris.
+const PREF_KEYS = ['mood', 'genre', 'language', 'activity', 'era', 'energy'];
+router.post('/discover', async (req, res) => {
+  const body = req.body || {};
+  const str = (v) => (typeof v === 'string' ? v.slice(0, 120).trim() : '');
+  const preferences = {};
+  for (const k of PREF_KEYS) if (str((body.preferences || {})[k])) preferences[k] = str(body.preferences[k]).toLowerCase();
+  const exclude = (Array.isArray(body.exclude) ? body.exclude : []).map(str).filter(Boolean).slice(0, 10);
+  const similarTo = str(body.similarTo);
+  if (!Object.keys(preferences).length && !similarTo) return res.status(400).json({ error: 'missing_preferences' });
+
+  const getToken = () => getValidAccessToken(req);
+  const cacheScope = req.session.spotifyUserId || req.sessionID;
+  const deps = {
+    search: (q, type) => searchSpotify(q, type, getToken, { cacheScope }),
+    playlistItems: (id) => getPlaylistItems(id, getToken, { cacheScope })
+  };
+  try {
+    const result = await discovery.discover({ preferences, exclude, similarTo, excludeSimilar: !!body.excludeSimilar }, deps);
+    console.log(
+      `[Iris:discover] "${result.label}" -> ${result.action} ${result.tracks.length} tracks ` +
+        `(playlists: ${result.debug.playlists.length}, seeds: ${result.debug.seeds.length}, errors: ${result.debug.errors}) [${result.debug.ms}ms]`
+    );
+    res.json(result);
+  } catch (err) {
+    const status = err.status === 401 ? 401 : 502;
+    console.error('[Iris:discover] failed:', err.message);
     res.status(status).json({ error: err.message });
   }
 });

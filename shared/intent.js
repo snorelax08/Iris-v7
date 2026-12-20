@@ -433,6 +433,15 @@
             // One canonical value per dimension: the first (longest) match wins.
             preferences[hit.dim] = hit.canon;
             labels[hit.dim] = hit.label;
+          } else if (hit.dim === 'genre' && preferences.genre === 'bollywood' && hit.canon !== 'bollywood') {
+            // Phase 5: "indie Hindi songs" is indie in Hindi, not Bollywood: the umbrella
+            // gives way to the specific genre and stays as the language.
+            preferences.genre = hit.canon;
+            labels.genre = hit.label;
+            if (!preferences.language) { preferences.language = 'hindi'; labels.language = 'Hindi'; }
+          } else if (hit.dim === 'genre' && hit.canon === 'bollywood' && !preferences.language) {
+            preferences.language = 'hindi';
+            labels.language = 'Hindi';
           }
         }
         used[i] = true;
@@ -775,6 +784,28 @@
     }
     const preferences = pref.preferences;
     const confidence = opts.confidence || 0.85;
+    // Phase 5: "Arijit ke alawa", "except Arijit", "but not Diljit": an artist to leave out.
+    const exclude = (pref.exclude || []).slice();
+    const phrase = cleanPhrase(text);
+    let who = '';
+    const after = phrase.match(/\b(?:except|without|apart from|other than|but not)\s+(.+)$/);
+    const before = phrase.match(/^(.*?)\s+(?:ke|ka|ki)\s+(?:alawa|alava|siva|siwa|bina)$/);
+    if (after) who = after[1];
+    if (before) {
+      // The last few words before "ke alawa" that aren't fillers or music words.
+      const words = before[1].split(' ');
+      const name = [];
+      while (words.length && name.length < 3) {
+        const w = words.pop();
+        if (/^(?:but|par|lekin|aur|chalao|chala|lagao|laga|do|songs?|gaane|gaana|music|play|kuch|koi)$/.test(w) || TERM_INDEX[w]) break;
+        name.unshift(w);
+      }
+      who = name.join(' ');
+    }
+    who = who.trim();
+    if (who && !who.split(' ').some(function (w) { return TERM_INDEX[w]; }) && !/^(?:too|the|usual|that|this|so|very)\b/.test(who)) {
+      exclude.push('artist:' + who);
+    }
     return out({
       type: 'play_song',
       intent: opts.refine ? 'REFINE_CURRENT_DISCOVERY' : discoveryIntentFor(preferences),
@@ -782,7 +813,7 @@
       implicit: false,
       preferences: preferences,
       labels: pref.labels,
-      exclude: pref.exclude || [],
+      exclude: exclude,
       references: opts.refine ? ['currentDiscovery'] : [],
       refine: !!opts.refine,
       confidence: confidence
@@ -845,6 +876,10 @@
         target = target.slice(0, butIdx).trim();
       }
       if (!target) return null;
+      // Phase 5: "similar to this" is the song playing, not an artist called "this".
+      if (/^(?:this|that|it|this one|this song|that song|ye|yeh|isko|iske|is gaane)$/.test(target)) {
+        return out({ type: 'play_song', intent: 'DISCOVER_SIMILAR', query: target, implicit: false, references: ['currentTrack'], preferences: preferences, confidence: 0.85 });
+      }
       return out({
         type: 'play_song',
         intent: 'DISCOVER_SIMILAR',

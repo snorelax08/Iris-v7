@@ -131,8 +131,35 @@ async function getMyPlaylists(getToken) {
   }
 }
 
+// Phase 5: the songs in a (user-made) playlist found by discovery search. Readable for
+// accessible user-owned playlists again since Dec 2026; Spotify's own editorial lists
+// are not (discovery skips them). Feb 2026 renamed `track` to `item`; accept both.
+async function getPlaylistItems(id, getToken, { cacheScope = 'default' } = {}) {
+  const cacheKey = `${cacheScope}:playlist-items:${id}`;
+  const cached = cacheGet(cacheKey);
+  if (cached) return cached;
+  const token = await getToken();
+  try {
+    const res = await axios.get(`https://api.spotify.com/v1/playlists/${encodeURIComponent(id)}/items`, {
+      params: { limit: 50, market: 'from_token', additional_types: 'track' },
+      headers: { Authorization: `Bearer ${token}` },
+      timeout: 4000
+    });
+    const items = ((res.data && res.data.items) || [])
+      .map((e) => e && (e.item || e.track))
+      .filter((t) => t && t.type === 'track' && !t.is_local && t.uri);
+    cacheSet(cacheKey, items);
+    return items;
+  } catch (err) {
+    const status = err.response && err.response.status;
+    const error = new Error(`spotify_playlist_items_failed:${status || err.code || err.message}`);
+    error.status = status;
+    throw error;
+  }
+}
+
 function clearCache() {
   cache.clear();
 }
 
-module.exports = { searchTracks, searchSpotify, getMyPlaylists, clearCache };
+module.exports = { searchTracks, searchSpotify, getMyPlaylists, getPlaylistItems, clearCache };

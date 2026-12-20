@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — AI integration, Phase 5 (discovery by mood, genre, language, activity)
+
+No new dependencies, no new scopes.
+
+- `POST /api/discover` (`backend/music/discovery.js`): Spotify closed Recommendations, Related Artists and Artist Top Tracks to apps like Iris, so a request becomes several narrow searches: user-made playlists matching the words (their songs are readable again since Spotify's Dec 2026 change; Spotify's own editorial lists are skipped), songs by seed artists from `backend/music/discovery-seeds.json` (hand-made, tagged by language, genre, mood, energy and era), and one keyword track search.
+- The queue: up to 20 songs, at most 2 per artist, duplicates dropped, sources interleaved, era filtered by release year, excluded artists and genres kept out. It plays as a plain list (`SpotifyController.playUris`) so next/previous walk it, and is confirmed against player state.
+- Exclusions: "not too sad", "not the usual Bollywood" (keeps Hindi), and new "Arijit ke alawa" / "except X" / "without X" (artist).
+- "Something like The Weeknd", "more songs like this" (current artist), "same vibe, but a different singer" (last discovery minus the current singer), and refinements ("more upbeat") reuse the last request.
+- Parser: "indie Hindi songs" is indie in Hindi (Bollywood used to swallow the genre); "similar to this" refers to the song playing.
+- `test/discovery.test.js`: all 39 dataset discovery rows plan a search that keeps their parsed slots and labelled exclusions (39/39); mock-catalog checks for variety, duplicates, editorial playlists, era and 401. 9 new smoke checks (183/183). A 12-request rating sheet is in `docs/MANUAL_CHECKS.md`.
+
 ## Unreleased — AI integration, Phase 4 (context and clarifying questions)
 
 No new dependencies.

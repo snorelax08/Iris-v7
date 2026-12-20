@@ -622,13 +622,52 @@ document.addEventListener('DOMContentLoaded', () => {
     resolvedUi({ action: 'not_found', message: result.message, options: [], alternatives: [] });
   }
 
+  // Phase 5: mood / genre / language / activity / "like X" -> a varied queue.
+  let lastDiscovery = null;
+  async function discoverAndPlay(request, seq, commandId) {
+    nowPlayingEl.textContent = 'Finding songs...';
+    let result;
+    try {
+      const res = await fetch('/api/discover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request)
+      });
+      if (!res.ok) throw new Error(`discover returned ${res.status}`);
+      result = await res.json();
+    } catch (err) {
+      dlog(`Discovery failed: ${err.message}`, 'error');
+      if (seq === commandSeq) nowPlayingEl.textContent = 'Search failed — try again';
+      resolvedUi({ action: 'error', message: 'Search failed — try again' });
+      return;
+    }
+    if (seq !== commandSeq) return;
+    const d = result.debug || {};
+    dlog(`Discover "${result.label}" -> ${result.action}, ${result.tracks.length} songs (playlists: ${(d.playlists || []).join(' | ') || 'none'}; seeds: ${(d.seeds || []).join(', ') || 'none'})`);
+    if (result.action !== 'play') {
+      nowPlayingEl.textContent = result.message;
+      resolvedUi({ action: 'not_found', message: result.message, options: [], alternatives: [] });
+      return;
+    }
+    lastDiscovery = request;
+    setPending([]);
+    const first = result.tracks[0];
+    const before = await SpotifyController.currentState().catch(() => null);
+    const ok = await trackCommandAction(commandId, 'discover', () => SpotifyController.playUris(result.tracks.map((t) => t.uri)));
+    if (ok) {
+      const verified = await SpotifyController.verifyPlaying('play_track', first.uri, before);
+      if (verified === false) askUser(`Spotify accepted the ${result.label} songs, but nothing is playing yet. Say it again if nothing starts.`, seq);
+    }
+    resolvedUi({ action: 'play', message: result.message, options: [], alternatives: [] });
+  }
+
   // Returns true when the intent was handled here; false sends it down the existing
-  // track-search path (plain songs, discovery and lyrics until Phases 5-6).
+  // track-search path (plain songs and lyrics until Phase 6).
   // Phase 4: the reference rules live in frontend/context.js (tested offline);
   // this only carries out the plan. Returns false when the normal search should run.
   async function handleStructured(intent, seq, commandId) {
     const opts = pendingOptions();
-    const p = IrisContext.plan(intent, { now: nowTrack, options: opts, current: pending.current });
+    const p = IrisContext.plan(intent, { now: nowTrack, options: opts, current: pending.current, discovery: lastDiscovery });
     switch (p.do) {
       case 'play': {
         const i = opts.indexOf(p.target);
@@ -638,6 +677,9 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       case 'collection':
         await resolveCollectionAndPlay(p.request, seq, commandId);
+        return true;
+      case 'discover':
+        await discoverAndPlay(p.request, seq, commandId);
         return true;
       case 'resume':
         await runControl(commandId, 'resume', 'resume', undefined, seq);

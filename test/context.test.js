@@ -53,8 +53,9 @@ const cases = [
   ['IRIS-177', 'Stop, mujhe ye nahi chahiye', CHOOSING, { type: 'reject' }],
   ['IRIS-171', 'Not this one. Show me another option', CHOOSING, { type: 'reject' }],
   ['IRIS-175', 'Isko hatao aur koi doosra gaana lagao', CHOOSING, { type: 'reject' }],
-  // --- similar (Phase 5 needed): must ask, never search
-  ['', 'play more songs like this', PLAYING, { do: 'ask', ask: /similar/ }],
+  // --- similar (Phase 5): the current artist's kind of music, never a search for the words
+  ['', 'play more songs like this', PLAYING, { do: 'discover', similarTo: 'Imagine Dragons' }],
+  ['', 'play more songs like this', EMPTY, { do: 'ask', ask: /Play something first/ }],
   // --- clarifying questions: ask instead of acting
   ['IRIS-209', 'Play that song by Arijit', PLAYING, { do: 'ask', ask: /Which Arijit song/ }],
   ['IRIS-210', 'Arijit ka woh gaana laga do', PLAYING, { do: 'ask', ask: /Which Arijit song/ }],
@@ -87,6 +88,7 @@ function check(intent, plan, want) {
   if (plan.do !== want.do) return false;
   if (want.uri) return plan.target && plan.target.uri === want.uri;
   if (want.ask) return want.ask.test(plan.message);
+  if (want.similarTo) return plan.request && plan.request.similarTo === want.similarTo;
   if (want.request) return Object.keys(want.request).every((k) => plan.request[k] === want.request[k]);
   return true;
 }
