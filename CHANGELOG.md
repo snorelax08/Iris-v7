@@ -8,6 +8,7 @@ No new dependencies, no new scopes (`user-modify-playback-state` already covers 
 - `frontend/verify.js` (new): after every control, Iris reads the SDK's own state (`getCurrentState`, `getVolume`) until it matches what was asked (paused, track changed, volume level, shuffle, `repeat_mode`, track or context playing). The debug log says `Verified:` or `Unverified:` for every action.
 - `SpotifyController.control(kind, arg)`: pause, resume, restart, volume, shuffle and repeat retry once if unconfirmed; next and previous never retry, so a slow state update can't skip twice. If still unconfirmed, Iris tells the user instead of staying silent.
 - Plays (track and artist/album/playlist) are confirmed the same way after the request is accepted.
+- From the real-account run: "repeat this playlist" / "repeat this album" now set repeat-all, and "repeat of" (Chrome's spelling of "repeat off") turns repeat off; both had become song searches.
 - `test/verify.test.js` (fake state stream) and a Phase 3 smoke block (13 checks, including a "stuck" player); `docs/MANUAL_CHECKS.md` has a 9-row real-account matrix.
 
 ## Unreleased — AI integration, Phase 2 (execute structured intents)

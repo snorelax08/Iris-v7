@@ -141,7 +141,8 @@ const intentCases = [
   ['pause kar jara', 'pause'], ['music fir chalao', 'resume'], ['music fir se chalu karo', 'resume'],
   ['yah gana dobara chalo', 'restart'], ['yah gana aap dobara chalo', 'restart'],
   ['dusra nahin teesra wala', 'select_option'], ['are so movie wala gana chalao', 'clarify'], ['wala gana chalao', 'clarify'],
-  ['pyaar nahi ishq wala', 'play_song'], ['chalo chaliye mindhal dobara', 'play_song'],
+  ['pyaar nahi ishq wala', 'play_song'],
+  ['repeat this playlist', 'repeat_context'], ['repeat this album', 'repeat_context'], ['repeat of', 'repeat_off'], ['chalo chaliye mindhal dobara', 'play_song'],
   // Phase 1 guards: titles that look like preferences or commands stay songs.
   ['play old town road', 'play_song'], ['play fast car', 'play_song'], ['play slow dancing in the dark', 'play_song'],
   ['play believer acoustic', 'play_song'], ['play kar do o sanam lucky ali ka', 'play_song'], ['muje hawayein wala song sunao', 'play_song']
