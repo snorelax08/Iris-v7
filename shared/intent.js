@@ -369,7 +369,7 @@
   // is still resolved as a title through the normal track pipeline.
   const MARKERS = new Set([
     'something', 'anything', 'some', 'any', 'music', 'song', 'songs', 'track', 'tracks',
-    'playlist', 'playlists', 'mix', 'gaana', 'gaane', 'gana', 'geet', 'kuch', 'koi'
+    'playlist', 'playlists', 'mix', 'gaana', 'gaane', 'gana', 'geet', 'kuch', 'koi', 'kutch'
   ]);
 
   // Removed from the RESIDUAL to decide whether the utterance is purely a vibe
@@ -380,10 +380,18 @@
     'my', 'ye', 'yeh', 'wo', 'woh', 'that', 'this', 'is', 'it', 'of', 'to', 'in', 'wala', 'vala',
     'wali', 'vali', 'ka', 'ki', 'ke', 'se', 'kuch', 'koi', 'ek', 'thoda', 'thodi', 'zyada',
     'more', 'aur', 'and', 'type', 'kinda', 'kind', 'style', 'vibes', 'vibe', 'karo', 'kar', 'do',
-    'de', 'na', 'yaar', 'lassi', 'but', 'bhi', 'please'
+    'de', 'na', 'yaar', 'lassi', 'but', 'bhi', 'please',
+    // Real-account check 2026-12-20: Chrome en-IN spellings of "kuch" and "chalao".
+    'kutch', 'chalo', 'jalao', 'jala'
   ]);
 
   const NEGATORS = new Set(['not', 'no', 'without', 'except', 'nahi', 'bina', 'avoid']);
+
+  // Phase 5: "Arijit ke alawa" and the ways Chrome en-IN writes it (alava, ilava, elawa,
+  // aalawa, kalawa, "ko chhod ke"); "except/without/but not X". One pattern for both
+  // spotting an exclusion and pulling the name out.
+  const EXCL_BEFORE = /^(.*?)\s+(?:(?:ke|ka|ki|k)\s+(?:(?:a{1,2}|e|i)l{1,2}a{1,2}[wv]a|alwa|siva|siwa|bina|bagair|bager)|kalawa|kalava|ko\s+chhod\s*(?:ke|kar|kr))$/;
+  const EXCL_AFTER = /\b(?:except|without|apart from|other than|but not)\s+(.+)$/;
 
   function tokenize(text) {
     const n = norm(text);
@@ -458,6 +466,10 @@
       if (RESIDUAL_FILLERS.has(tokens[i])) continue;
       residual.push(tokens[i]);
     }
+
+    // A named exclusion ("romantic chalao but Arijit ke alawa") is a discovery request even
+    // when Chrome drops the "kuch"/"songs" marker word: the name is not a song title.
+    if (!marker && (EXCL_BEFORE.test(tokens.join(' ')) || EXCL_AFTER.test(tokens.join(' ')))) marker = true;
 
     return { preferences: preferences, labels: labels, terms: matched, residual: residual, marker: marker, tokens: tokens, exclude: exclude, conflicts: conflicts };
   }
@@ -595,7 +607,8 @@
    * Never throws; unknown input returns { type: 'unknown' }.
    */
   function extractIntent(text) {
-    const t = stripPoliteness(norm(text));
+    // Real-account check 2026-12-20: Chrome heard "play upbeat" as "place a beat".
+    const t = stripPoliteness(norm(text)).replace(/^place a beat\b/, 'play upbeat');
     if (!t) return out({ type: 'unknown' });
 
     // 1. Option selection ("option two", "dusra wala").
@@ -788,8 +801,8 @@
     const exclude = (pref.exclude || []).slice();
     const phrase = cleanPhrase(text);
     let who = '';
-    const after = phrase.match(/\b(?:except|without|apart from|other than|but not)\s+(.+)$/);
-    const before = phrase.match(/^(.*?)\s+(?:ke|ka|ki)\s+(?:alawa|alava|siva|siwa|bina)$/);
+    const after = phrase.match(EXCL_AFTER);
+    const before = phrase.match(EXCL_BEFORE);
     if (after) who = after[1];
     if (before) {
       // The last few words before "ke alawa" that aren't fillers or music words.
@@ -797,7 +810,7 @@
       const name = [];
       while (words.length && name.length < 3) {
         const w = words.pop();
-        if (/^(?:but|par|lekin|aur|chalao|chala|lagao|laga|do|songs?|gaane|gaana|music|play|kuch|koi)$/.test(w) || TERM_INDEX[w]) break;
+        if (/^(?:but|par|lekin|aur|chalao|chalo|chala|jalao|lagao|laga|do|songs?|gaane|gaana|music|play|kuch|kutch|koi)$/.test(w) || TERM_INDEX[w]) break;
         name.unshift(w);
       }
       who = name.join(' ');
@@ -1041,9 +1054,14 @@
       return out({ type: 'play_song', intent: 'DISCOVER_SIMILAR', query: p, implicit: false, references: ['currentTrack'], confidence: 0.82 });
     }
     // "same vibe, but choose a different singer".
-    const vibe = p.match(/^(?:same|isi) (?:vibe|type|mood|kind|feel)(?: (?:but|par|lekin) (.+))?$/);
+    // Real-account check 2026-12-20: Chrome wrote "same vibe" as "sim bhai" / "same bhai";
+    // those spellings count only with the "different singer" clause, so a title stays a title.
+    const DIFF_SINGER = /\b(?:different|another|dusra|doosra|alag) (?:singer|artist)\b/;
+    let vibe = p.match(/^(?:same|isi) (?:vibe|vibes|type|mood|kind|feel)(?: (?:but|par|lekin) (.+))?$/);
+    const vibeAsr = !vibe && p.match(/^(?:same|sim|sem) (?:bhai|wipe|vibe|vibes)(?: (?:but|par|lekin))? (.+)$/);
+    if (vibeAsr && DIFF_SINGER.test(vibeAsr[1])) vibe = vibeAsr;
     if (vibe) {
-      const exclude = vibe[1] && /\b(?:different|another|dusra|doosra|alag) (?:singer|artist)\b/.test(vibe[1]) ? ['artist:current'] : [];
+      const exclude = vibe[1] && DIFF_SINGER.test(vibe[1]) ? ['artist:current'] : [];
       return out({ type: 'play_song', intent: 'DISCOVER_SIMILAR', query: p, implicit: false, references: ['currentDiscovery'], exclude: exclude, confidence: 0.8 });
     }
 

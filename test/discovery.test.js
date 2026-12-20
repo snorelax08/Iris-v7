@@ -134,6 +134,28 @@ function mockDeps(extra = {}) {
     report(q.preferences.language === 'hindi' && !q.preferences.genre && q.seeds.every((n) => !D.SEEDS.find((s) => s.name === n).tags.has('bollywood')),
       `"Hindi, not the usual Bollywood" -> Hindi seeds without Bollywood (${q.seeds.join(', ')})`);
   }
+  {
+    // Real-account check 2026-12-20: how Chrome en-IN actually wrote the Phase 5 requests.
+    const heard = [
+      ['kutch romantic chalao but arijit ke alawa', 'DISCOVER_BY_MOOD', { mood: 'romantic' }, ['artist:arijit']],
+      ['romantic chalao but arijit ke alawa', 'DISCOVER_BY_MOOD', { mood: 'romantic' }, ['artist:arijit']],
+      ['kuch romantic chalao but arijit kalawa', 'DISCOVER_BY_MOOD', { mood: 'romantic' }, ['artist:arijit']],
+      ['kuch romantic chalao but arijit ke ilava', 'DISCOVER_BY_MOOD', { mood: 'romantic' }, ['artist:arijit']],
+      ['romantic jalao but arijit ko chhod ke', 'DISCOVER_BY_MOOD', { mood: 'romantic' }, ['artist:arijit']],
+      ['sim bhai but choose a different singer', 'DISCOVER_SIMILAR', {}, ['artist:current']],
+      ['same bhai but choose the different singer', 'DISCOVER_SIMILAR', {}, ['artist:current']],
+      ['place a beat punjabi songs for the gym', 'DISCOVER_BY_ACTIVITY', { genre: 'punjabi', energy: 'upbeat', activity: 'workout' }, []]
+    ];
+    for (const [text, intent, prefs, exclude] of heard) {
+      const r = extractIntent(text);
+      const ok = r.intent === intent && JSON.stringify(r.preferences || {}) === JSON.stringify(prefs) && JSON.stringify(r.exclude || []) === JSON.stringify(exclude);
+      report(ok, `heard "${text}" -> ${r.intent} ${JSON.stringify(r.preferences || {})} exclude ${JSON.stringify(r.exclude || [])}`);
+    }
+    // The ASR spellings alone stay song searches.
+    for (const text of ['same bhai', 'sim bhai', 'play kalawa']) {
+      report(extractIntent(text).intent === 'PLAY_TRACK', `"${text}" alone is still a song search`);
+    }
+  }
   console.log(fails ? `\n${fails} DISCOVERY TEST(S) FAILED` : '\nALL DISCOVERY TESTS PASSED');
   process.exit(fails ? 1 : 0);
 })();

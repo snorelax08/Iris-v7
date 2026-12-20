@@ -9,6 +9,7 @@ No new dependencies, no new scopes.
 - Exclusions: "not too sad", "not the usual Bollywood" (keeps Hindi), and new "Arijit ke alawa" / "except X" / "without X" (artist).
 - "Something like The Weeknd", "more songs like this" (current artist), "same vibe, but a different singer" (last discovery minus the current singer), and refinements ("more upbeat") reuse the last request.
 - Parser: "indie Hindi songs" is indie in Hindi (Bollywood used to swallow the genre); "similar to this" refers to the song playing.
+- Real-account fixes (2026-12-20, from Chrome en-IN transcripts): "Arijit ke alawa" also as alava/ilava/elawa/aalawa/kalawa/"ko chhod ke", and an exclusion makes it a discovery request even when "kuch" is dropped or written "kutch"; "sim bhai"/"same bhai ... different singer" = "same vibe ... different singer"; "place a beat" = "play upbeat"; "chalo"/"jalao" are filler. Not changed: "please add happy songs" (Chrome's first guess; the alternative "play sad happy" is only used for song lookups).
 - `test/discovery.test.js`: all 39 dataset discovery rows plan a search that keeps their parsed slots and labelled exclusions (39/39); mock-catalog checks for variety, duplicates, editorial playlists, era and 401. 9 new smoke checks (183/183). A 12-request rating sheet is in `docs/MANUAL_CHECKS.md`.
 
 ## Unreleased — AI integration, Phase 4 (context and clarifying questions)
