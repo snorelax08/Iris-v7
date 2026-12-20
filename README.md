@@ -452,6 +452,14 @@ npm run smoke
 
 The smoke test uses Playwright when available. Check `package.json` and the smoke-test documentation for its setup requirements.
 
+### Dataset evaluation
+
+```bash
+npm run eval
+```
+
+Scores the intent parser against `evaluation/iris_queries.csv` (parser capability only, no Spotify calls). See `evaluation/README.md` for the dataset, the dev/test split and the `--check` regression gate.
+
 ## Deployment — Render
 
 Iris uses an Express backend that also serves the frontend. The project has been deployed as a Render Web Service.

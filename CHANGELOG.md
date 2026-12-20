@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — AI integration, Phase 0 (evaluation foundation)
+
+No runtime code changed (`backend/`, `frontend/`, `shared/` untouched); no new dependencies.
+
+- `evaluation/iris_queries.csv`: the 200-query dataset, cleaned (IRIS-093 column shift repaired; IRIS-134 and IRIS-148 romanised from Devanagari), plus 22 provisional coverage rows (shuffle/repeat, clarifying questions, negative constraints, vision examples), expected-slot columns and a stable stratified dev/test split.
+- `npm run eval` (`test/eval/run.js`): parser-only report by intent, language, difficulty, category, source, split, pattern tag and slot; `--check` fails on any row that regressed against `evaluation/baseline.json`.
+- Baseline: 118/200 intents and 164/200 types on the original rows; 123/222 and 173/222 with the new rows. Parser capability only, not verified playback.
+
 ## v6 — "The Stage" frontend + safer voice
 
 Backend and `shared/` are byte-for-byte unchanged (`git diff --stat v5-baseline -- backend shared` is empty). No new dependencies, fonts, CDNs, service worker or getUserMedia.

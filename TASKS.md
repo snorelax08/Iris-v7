@@ -1,5 +1,17 @@
 # TASKS.md — Akon Post-Audit Work
 
+## AI integration (plan: rules first + optional free LLM fallback)
+
+### Done
+- [x] Phase 0: cleaned dataset in `evaluation/`, slot columns, dev/test split, `npm run eval` with baseline regression check
+
+### Next
+- [ ] Human review of the 122 provisional rows (`annotation_status = provisional_needs_human_review`), then freeze the split
+- [ ] Phase 1: rules NLU hardening (Hinglish transport with extra words, lyrics, artists, multi-preference), tuned on `--split dev` only
+- [ ] Phase 2: execute structured intents (artist / album / playlist contexts, restart, clarify)
+- [ ] Phase 3: verified playback + shuffle/repeat
+- [ ] Phase 4: conversational context + clarifying questions; then LLM bake-off gate, discovery, lyrics
+
 ## v6 — "The Stage" + safe voice upgrades
 
 ### Done
