@@ -44,27 +44,63 @@ function asOption(kind, item, score) {
 // Search order is Spotify's relevance; a small prior keeps ties in that order.
 const prior = (i) => 0.03 * Math.max(0, 1 - i / 10);
 
+// Real-account check (2026-12-20): normalize() drops "÷", so Ed Sheeran's "÷ (Deluxe)"
+// never matched "divide". Spell the album-title symbols out and drop edition tags so the
+// official release compares on its plain title.
+const SYMBOLS = [[/÷/g, ' divide '], [/×/g, ' multiply '], [/\+/g, ' plus '], [/=/g, ' equals '], [/−/g, ' subtract ']];
+const EDITION = /[([][^)\]]*\b(deluxe|edition|expanded|remaster(ed)?|anniversary|version|explicit|clean|bonus)\b[^)\]]*[)\]]|\s-\s.*\b(deluxe|edition|remaster(ed)?|version)\b.*$/gi;
+function cleanName(name) {
+  let s = String(name || '');
+  for (const [re, word] of SYMBOLS) s = s.replace(re, word);
+  return s.replace(EDITION, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// Covers, tributes and mashups crowd official releases out of search and there is no
+// popularity field any more (Feb 2026), so they lose half their score unless asked for.
+const JUNK = /\b(performs?|renditions?|lullaby|lullabies|tribute|karaoke|covers?|made famous|in the style of|mash ?up|instrumental versions?)\b/i;
+function junkFactor(query, name) {
+  const m = String(name || '').match(JUNK);
+  if (!m) return 1;
+  return new RegExp(`\\b${m[1].split(' ')[0]}`, 'i').test(String(query || '')) ? 1 : 0.5;
+}
+
 function scoreArtist(query, item, i) {
   const q = phoneticTokens(query);
   const name = phoneticTokens(item.name);
   // Two-way similarity, so "Coldplay" beats "Coldplay Tribute Band" while a first name
   // alone ("Shreya") stays ambiguous between artists who share it.
-  return Math.min(1, titleSimilarity(q, name) + prior(i));
+  return Math.min(1, titleSimilarity(q, name) * junkFactor(query, item.name) + prior(i));
 }
 
 function scoreAlbum(title, artist, item, i) {
-  const t = titleSimilarity(phoneticTokens(title), phoneticTokens(item.name));
+  const t = titleSimilarity(phoneticTokens(cleanName(title)), phoneticTokens(cleanName(item.name))) * junkFactor(title, item.name);
   if (!artist) return Math.min(1, t + prior(i));
   const a = artistSimilarity(phoneticTokens(artist), (item.artists || []).map((x) => phoneticTokens(x.name)));
-  return Math.min(1, t * (0.7 + 0.3 * a) + prior(i));
+  // The named artist must count: "Divide" by MCP is not "Divide" by Ed Sheeran.
+  return Math.min(1, t * (0.4 + 0.6 * a) + prior(i));
 }
 
 function scorePlaylist(title, item, i) {
-  return Math.min(1, titleSimilarity(phoneticTokens(title), phoneticTokens(item.name)) + prior(i));
+  return Math.min(1, titleSimilarity(phoneticTokens(title), phoneticTokens(cleanName(item.name))) * junkFactor(title, item.name) + prior(i));
+}
+
+// Real-account check: three "Arijit Singh" profiles, three "Punjabi 101" playlists and two
+// "After Hours" editions all scored 1, so the margin rule asked every time. A user can't
+// pick between identical names by voice, so keep one per name: the best score, then
+// Spotify's earliest (most relevant) result. Truly different names still ask.
+function collapseSameName(scored) {
+  const byName = new Map();
+  scored.forEach((s, i) => {
+    const key = phoneticTokens(cleanName(s.item.name)).join(' ');
+    const kept = byName.get(key);
+    if (!kept || s.score > kept.score || (s.score === kept.score && i < kept.i)) byName.set(key, { ...s, i });
+  });
+  return [...byName.values()];
 }
 
 function decide(kind, scored, label) {
-  scored.sort((a, b) => b.score - a.score);
+  scored = collapseSameName(scored);
+  scored.sort((a, b) => b.score - a.score || a.i - b.i);
   const [best, second] = scored;
   if (!best || best.score < ASK_AT) {
     return { action: 'not_found', options: [], confidence: best ? best.score : 0, message: `I couldn't find that ${label}.` };
