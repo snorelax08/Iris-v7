@@ -45,6 +45,11 @@ const SpotifyController = (() => {
   let deviceActivated = false;
   let accessToken = null;
   let onStateChangeCallback = null;
+  // Phase 4 follow-up: what played, and the first song of Iris's latest play, so
+  // "previous" can cross back over a new context (see IrisContext.backTarget).
+  let history = [];
+  let freshPending = false;
+  let freshUri = null;
 
   // --- Fix: race condition on SDK readiness ---
   // window.onSpotifyWebPlaybackSDKReady is called by the externally-loaded
@@ -144,6 +149,14 @@ const SpotifyController = (() => {
     });
 
     player.addListener('player_state_changed', (state) => {
+      const t = window.IrisContext && IrisContext.trackFromState(state);
+      if (t) {
+        if (freshPending && (!history.length || history[history.length - 1].uri !== t.uri)) {
+          freshUri = t.uri;
+          freshPending = false;
+        }
+        history = IrisContext.remember(history, t);
+      }
       if (state && onStateChangeCallback) onStateChangeCallback(state);
     });
 
@@ -249,6 +262,7 @@ const SpotifyController = (() => {
       return false;
     }
 
+    freshPending = true;
     const bodyFor = (withContext) =>
       withContext
         ? { context_uri: contextUri, offset: { uri }, position_ms: 0 }
@@ -286,6 +300,7 @@ const SpotifyController = (() => {
       log('Cannot play — no active Iris Web Player device', 'error');
       return false;
     }
+    freshPending = true;
     const attempt = () =>
       apiRequest(`https://api.spotify.com/v1/me/player/play?device_id=${deviceId}`, {
         method: 'PUT',
@@ -385,6 +400,17 @@ const SpotifyController = (() => {
   }
 
   async function previousTrack() {
+    // Back across Iris's last play (Spotify's previous can't leave the new context).
+    // Used by the voice command, the dock button and the keyboard alike.
+    if (player && window.IrisContext) {
+      const now = await player.getCurrentState().then(IrisContext.trackFromState).catch(() => null);
+      const back = IrisContext.backTarget(history, freshUri, now && now.uri);
+      if (back) {
+        history = history.slice(0, -2); // the target is added again when it plays
+        log(`Back to the song before the last play: ${back.name || back.uri}`);
+        return playTrack(back.uri, back.albumUri);
+      }
+    }
     if (player) {
       try {
         await player.previousTrack();

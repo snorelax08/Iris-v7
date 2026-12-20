@@ -121,6 +121,28 @@ for (const [first, reply, want, snap] of dialogs) {
   console.log(`${ok ? 'PASS' : 'FAIL'}  an answer after ${C.AWAIT_MS / 1000} s is a fresh request`);
 }
 
+// "Previous" across Iris's own plays (Kesariya -> "play Response" -> previous).
+{
+  const K = { uri: 'spotify:track:kesariya', albumUri: 'spotify:album:brahmastra', name: 'Kesariya' };
+  const R = { uri: 'spotify:track:response', albumUri: 'spotify:album:resp', name: 'Response' };
+  const R2 = { uri: 'spotify:track:resp2', albumUri: 'spotify:album:resp', name: 'Next on that album' };
+  let h = C.remember(C.remember(C.remember([], K), K), R);
+  const checks = [
+    ['history skips repeats', h.length === 2],
+    ['previous on the fresh play goes back to Kesariya', C.backTarget(h, R.uri, R.uri) === h[0]],
+    ['after moving inside the new album, Spotify\'s previous', C.backTarget(C.remember(h, R2), R.uri, R2.uri) === null],
+    ['nothing before it: Spotify\'s previous', C.backTarget([R], R.uri, R.uri) === null],
+    ['no Iris play yet: Spotify\'s previous', C.backTarget(h, null, R.uri) === null]
+  ];
+  let big = [];
+  for (let i = 0; i < 25; i++) big = C.remember(big, { uri: 'spotify:track:' + i });
+  checks.push(['history keeps the last ' + C.HISTORY_MAX, big.length === C.HISTORY_MAX && big[0].uri === 'spotify:track:15']);
+  for (const [name, ok] of checks) {
+    if (!ok) fails++;
+    console.log(`${ok ? 'PASS' : 'FAIL'}  back: ${name}`);
+  }
+}
+
 const rate = datasetOk / dataset;
 console.log(`\nDataset context + clarify rows resolved with fixtures: ${datasetOk}/${dataset} (${Math.round(rate * 100)}%; Phase 4 exit needs 85%)`);
 if (rate < 0.85) fails++;

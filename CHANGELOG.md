@@ -10,6 +10,7 @@ No new dependencies.
 - "The one you suggested" picks the named option ("uska second version"), plays the only option, or asks which when several are on screen (it used to pick the first silently).
 - Opposite wishes ("sad happy songs", "upbeat but slow") get a question instead of keeping the first word. Real combinations like "sad romantic" are left alone.
 - Vague requests keep what was said: "Which Arijit song from Aashiqui 2?".
+- From the real-account run: "previous" (voice, dock button or ← key) right after Iris played a new song now goes back to the song before it. Spotify's own previous can't leave the new song's album, so Kesariya was unreachable after "play Response". Iris keeps a 10-song history. Once you move within the new album, previous is Spotify's own again.
 - `test/context.test.js`: 22/24 dataset context + clarify rows resolve correctly against fixtures (exit bar 85%), plus multi-turn dialogs; 7 new smoke checks (171/171). Held-out parser 58/67 (+1, IRIS-218, an intended Phase 4 goal; see `evaluation/README.md`).
 
 ## Unreleased — AI integration, Phase 3 (verified playback, shuffle, repeat)

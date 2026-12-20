@@ -147,5 +147,29 @@
     }
   }
 
-  return { trackFromState, plan, answer, AWAIT_MS };
+  // ---- Going back across Iris's own plays ----
+  // Each Iris play starts a NEW Spotify context (the song's album, an artist, a
+  // playlist), and Spotify's "previous" only moves inside the current context. So after
+  // "play Response" replaced Kesariya, previous could never reach Kesariya (real-account
+  // check 2026-12-20). Iris keeps its own short list of what played.
+  const HISTORY_MAX = 10;
+
+  // -> a new history with `track` ({ uri, albumUri, name }) added, unless it is already last.
+  function remember(history, track) {
+    if (!track || !track.uri) return history;
+    const last = history[history.length - 1];
+    if (last && last.uri === track.uri) return history;
+    return history.concat([{ uri: track.uri, albumUri: track.albumUri || null, name: track.name || '' }]).slice(-HISTORY_MAX);
+  }
+
+  // "Previous" goes back to the song before Iris's last play only while that play's
+  // first song is still on; once the user moves inside the new context, Spotify's own
+  // previous is right. -> the history entry to play, or null for Spotify's previous.
+  function backTarget(history, freshUri, nowUri) {
+    if (!freshUri || !nowUri || freshUri !== nowUri || history.length < 2) return null;
+    const cur = history[history.length - 1];
+    return cur.uri === nowUri ? history[history.length - 2] : null;
+  }
+
+  return { trackFromState, plan, answer, AWAIT_MS, remember, backTarget, HISTORY_MAX };
 });

@@ -76,6 +76,7 @@ Every control now reads the Iris player's own state afterwards. The debug log sa
 | 6 | "Iris, play Stronger" (options show), then "Iris, jo abhi suggest kiya tha, uska second version play karo" | Option two plays. Without "second", Iris asks which option. |
 | 7 | "Iris, play sad happy songs" | Iris asks "Do you want it sad or happy?" and nothing plays. |
 | 8 | "Iris, play that song by Arijit", then "Iris, pause" | The music pauses; the answer rule never swallows a command. |
+| 9 | "Iris, play Kesariya", then "Iris, play Believer", then "Iris, previous song" | Kesariya plays again; the log shows `Back to the song before the last play`. Repeat with the dock's previous button. |
 
 Not covered yet: discovery ("upbeat Punjabi songs for the gym") and lyrics still go through the plain song search until Phases 5–6.
 

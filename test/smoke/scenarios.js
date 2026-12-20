@@ -434,6 +434,28 @@ module.exports = async function scenarios(browser, h) {
     await say(page, 'iris now play more songs by that artist');
     check(await waitFor(async () => (await curUri()) === 'spotify:artist:imaginedragons'), 'phase4: "more songs by that artist" plays the current artist');
 
+    // Previous crosses back over Iris's last play (Spotify's own previous can't leave
+    // the new song's album). Voice and the dock button behave the same.
+    await say(page, 'iris play believer');
+    await waitFor(async () => (await curUri()) === 'spotify:track:believer');
+    await say(page, 'iris play stronger');
+    await waitFor(async () => /Did you mean/.test(await hint()) || (await page.$('.option-card, [data-option]')) !== null);
+    await say(page, 'iris option one');
+    await waitFor(async () => (await curUri()) === 'spotify:track:strongerk');
+    await say(page, 'iris previous song');
+    check(await waitFor(async () => (await curUri()) === 'spotify:track:believer'), 'phase4: "previous" after a new play goes back to the song before it');
+    await say(page, 'iris play stronger');
+    await sleep(300);
+    await say(page, 'iris option two');
+    await waitFor(async () => (await curUri()) === 'spotify:track:strongerc');
+    await page.click('#dockPrev');
+    check(await waitFor(async () => (await curUri()) === 'spotify:track:believer'), 'phase4: the previous button does the same');
+    await say(page, 'iris next');
+    await waitFor(async () => (await curUri()) === 'spotify:track:believer:next');
+    const prevCalls = (await calls(page)).filter((c) => c === 'previousTrack').length;
+    await say(page, 'iris previous');
+    check(await waitFor(async () => (await calls(page)).filter((c) => c === 'previousTrack').length > prevCalls), 'phase4: inside one album, previous is Spotify\'s own');
+
     // Opposite wishes get a question.
     await say(page, 'iris play sad happy songs');
     check(await waitFor(async () => /sad or happy/.test(await hint())), 'phase4: "sad happy songs" asks which');
