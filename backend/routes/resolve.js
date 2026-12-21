@@ -87,7 +87,8 @@ router.post('/collection', async (req, res) => {
     query: str(body.query),
     title: str(body.title),
     artist: str(body.artist),
-    owner: body.owner === 'me' ? 'me' : ''
+    owner: body.owner === 'me' ? 'me' : '',
+    orTitle: body.orTitle === true
   };
   if (!request.query && !request.title && !request.artist) {
     return res.status(400).json({ error: 'missing_query' });

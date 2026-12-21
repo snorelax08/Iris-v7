@@ -98,7 +98,13 @@ const SpotifyController = (() => {
 
   async function createPlayer(onReady, onStateChange) {
     onStateChangeCallback = onStateChange;
-    await getToken();
+    try {
+      await getToken();
+    } catch (err) {
+      // Used to stay on "Connecting the Spotify player..." forever. stage.js shows this line.
+      log(`SDK auth error: ${err.message}`, 'error');
+      return;
+    }
 
     player = new Spotify.Player({
       name: 'Iris Web Player',
@@ -151,11 +157,12 @@ const SpotifyController = (() => {
     player.addListener('player_state_changed', (state) => {
       const t = window.IrisContext && IrisContext.trackFromState(state);
       if (t) {
-        if (freshPending && (!history.length || history[history.length - 1].uri !== t.uri)) {
+        const fresh = freshPending && (!history.length || history[history.length - 1].uri !== t.uri);
+        if (fresh) {
           freshUri = t.uri;
           freshPending = false;
         }
-        history = IrisContext.remember(history, t);
+        history = IrisContext.remember(history, t, fresh);
       }
       if (state && onStateChangeCallback) onStateChangeCallback(state);
     });

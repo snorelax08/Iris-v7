@@ -171,6 +171,7 @@ async function main() {
   const browser = await chromium.launch();
   try {
     await require('./scenarios')(browser, module.exports);
+    await require('./bugfixes')(browser, module.exports);
   } catch (err) {
     check(false, `harness crashed: ${err.stack || err}`);
   } finally {

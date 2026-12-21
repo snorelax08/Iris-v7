@@ -18,7 +18,12 @@ const CATALOG = {
     // Mirrors the real-account results of 2026-12-20 (duplicate profiles, no popularity field).
     'arijit singh': [artist('arijit1', 'Arijit Singh'), artist('arijit2', 'Arijit Singh'), artist('arijit3', 'Arijit Singh')],
     'the local train': [artist('tlt1', 'The Local Train'), artist('tlt2', 'The Local Train'), artist('tlmt', 'The Local Music Train')],
-    qwxzz: []
+    qwxzz: [],
+    kesariya: [artist('kes', 'Kesariya')]
+  },
+  track: {
+    kesariya: [{ artists: [{ name: 'Pritam' }, { name: 'Arijit Singh' }] }, { artists: [{ name: 'Kesariya' }] }, { artists: [{ name: 'Someone' }] }],
+    'arijit singh': [{ artists: [{ name: 'Arijit Singh' }] }, { artists: [{ name: 'Pritam' }, { name: 'Arijit Singh' }] }, { artists: [{ name: 'DJ X' }] }]
   },
   album: {
     'after hours': [album('afterhours', 'After Hours', ['The Weeknd'], '2020-03-20'), album('ahdeluxe', 'After Hours (Deluxe)', ['The Weeknd'], '2020-03-23')],
@@ -53,6 +58,9 @@ const cases = [
   [{ kind: 'artist', query: 'lucky ali' }, { action: 'play', uri: 'spotify:artist:luckyali' }],
   [{ kind: 'artist', query: 'shreya' }, { action: 'choose' }], // two Shreyas: ask
   [{ kind: 'artist', query: 'qwxzz' }, { action: 'not_found' }],
+  // "play X song": a title even though an artist called Kesariya exists; a singer stays a singer.
+  [{ kind: 'artist', query: 'kesariya', orTitle: true }, { action: 'title' }],
+  [{ kind: 'artist', query: 'arijit singh', orTitle: true }, { action: 'play', uri: 'spotify:artist:arijit1' }],
   [{ kind: 'album', title: 'after hours' }, { action: 'play', uri: 'spotify:album:afterhours' }],
   [{ kind: 'album', title: 'aashiqui 2' }, { action: 'play', uri: 'spotify:album:aashiqui2' }],
   [{ kind: 'album', artist: 'the weeknd' }, { action: 'play', uri: 'spotify:album:dawnfm' }], // latest full album, not the single or a tribute

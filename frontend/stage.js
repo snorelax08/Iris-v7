@@ -200,6 +200,11 @@
     D.__staged = true;
   });
 
+  // ------------------------------------------------------------ Spotify sign-in failed (app.js)
+  on('iris:login-failed', ({ cancelled }) => setNote('login', cancelled
+    ? 'Spotify sign-in was cancelled.'
+    : 'Spotify sign-in didn’t finish. Please try Connect Spotify again.', 'error', 8));
+
   // ------------------------------------------------------------ autoplay blocked
   on('akon:autoplay-blocked', () => {
     setNote('autoplay', 'Tap anywhere to allow sound.', 'warn', 7);
@@ -458,7 +463,12 @@
     box.classList.remove('hidden');
     body.classList.add('has-choices');
     clearTimeout(choiceTimer);
-    choiceTimer = setTimeout(hideChoices, 60000); // app.js forgets the options after 60 s too
+    choiceTimer = setTimeout(() => {
+      hideChoices();
+      // The hint under the cards ("Say option two") would reappear once they can't be picked.
+      const hint = $('matchHint');
+      if (hint) hint.classList.add('hidden');
+    }, 60000); // app.js forgets the options after 60 s too
   });
 
   // ------------------------------------------------------------ first run (flag: firstRun)

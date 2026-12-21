@@ -60,7 +60,7 @@
           return ask('Which artist do you mean?', { kind: 'artist' });
         }
         if (!ent.artist) return { do: 'none' };
-        return { do: 'collection', request: { kind: 'artist', query: ent.artist } };
+        return { do: 'collection', request: Object.assign({ kind: 'artist', query: ent.artist }, ent.orTitle ? { orTitle: true } : {}) };
 
       case 'PLAY_ALBUM':
       case 'SEARCH_ALBUM':
@@ -194,10 +194,14 @@
   const HISTORY_MAX = 10;
 
   // -> a new history with `track` ({ uri, albumUri, name }) added, unless it is already last.
-  function remember(history, track) {
+  // fresh = Iris just started this track. Otherwise, returning to the song before means the
+  // user went back: drop the song they left, or the next "previous" would go forward to it.
+  function remember(history, track, fresh) {
     if (!track || !track.uri) return history;
     const last = history[history.length - 1];
     if (last && last.uri === track.uri) return history;
+    const before = history[history.length - 2];
+    if (!fresh && before && before.uri === track.uri) return history.slice(0, -1);
     return history.concat([{ uri: track.uri, albumUri: track.albumUri || null, name: track.name || '' }]).slice(-HISTORY_MAX);
   }
 

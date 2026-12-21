@@ -145,7 +145,14 @@ const intentCases = [
   ['repeat this playlist', 'repeat_context'], ['repeat this album', 'repeat_context'], ['repeat of', 'repeat_off'], ['chalo chaliye mindhal dobara', 'play_song'],
   // Phase 1 guards: titles that look like preferences or commands stay songs.
   ['play old town road', 'play_song'], ['play fast car', 'play_song'], ['play slow dancing in the dark', 'play_song'],
-  ['play believer acoustic', 'play_song'], ['play kar do o sanam lucky ali ka', 'play_song'], ['muje hawayein wala song sunao', 'play_song']
+  ['play believer acoustic', 'play_song'], ['play kar do o sanam lucky ali ka', 'play_song'], ['muje hawayein wala song sunao', 'play_song'],
+  // Bug pass 2026-12-22.
+  ['volume fifty', 'volume_set', { value: 50 }], ['set volume to twenty five', 'volume_set', { value: 25 }], ['volume zero', 'volume_set', { value: 0 }],
+  ['volume one hundred', 'volume_set', { value: 100 }], ['turn it up to 80', 'volume_set', { value: 80 }], ['volume 50', 'volume_set', { value: 50 }],
+  ['increase volume by 10', 'volume_up', { step: 10 }], ['volume down by twenty', 'volume_down', { step: 20 }], ['volume up', 'volume_up', { step: 15 }],
+  ['cancel', 'unknown'], ['never mind', 'unknown'], ['play cancel', 'play_song'], ['nahi', 'reject'], ['play a song', 'resume'],
+  ['start from beginning', 'restart'], ['play hold on', 'play_song', { query: 'hold on' }], ['hold on', 'pause'], ['play change', 'play_song'],
+  ['play the next song', 'next'], ['play stop', 'pause']
 ];
 
 // Phase 1: fine-grained intent for structured requests (type stays play_song).
@@ -158,7 +165,11 @@ const intentNameCases = [
   ['which song has the line is this the real life', 'IDENTIFY_BY_LYRICS'],
   ['play the song that goes hello darkness my old friend', 'IDENTIFY_BY_LYRICS'],
   ['play energetic music for gym', 'DISCOVER_BY_ACTIVITY'], ['koi soft romantic punjabi track play karo', 'DISCOVER_BY_GENRE'],
-  ['mujhe nostalgic bollywood music sunna hai', 'DISCOVER_BY_MOOD'], ['play old town road', 'PLAY_TRACK']
+  ['mujhe nostalgic bollywood music sunna hai', 'DISCOVER_BY_MOOD'], ['play old town road', 'PLAY_TRACK'],
+  // Bug pass 2026-12-22: titles with a genre/activity word, or starting with "Like a".
+  ['play rap god', 'PLAY_TRACK'], ['play party in the usa', 'PLAY_TRACK'], ['play country roads', 'PLAY_TRACK'], ['play like a prayer', 'PLAY_TRACK'],
+  ['play rap', 'DISCOVER_BY_GENRE'], ['play punjabi songs', 'DISCOVER_BY_GENRE'], ['play punjabi hits', 'DISCOVER_BY_GENRE'], ['play some jazz', 'DISCOVER_BY_GENRE'],
+  ['play something like the weeknd', 'DISCOVER_SIMILAR'], ['play new songs', 'DISCOVER_BY_ERA'], ['play kesariya song', 'PLAY_ARTIST']
 ];
 
 (async () => {
@@ -183,9 +194,9 @@ const intentNameCases = [
   }
 
   console.log('');
-  for (const [text, type] of intentCases) {
+  for (const [text, type, fields = {}] of intentCases) {
     const i = extractIntent(text);
-    const pass = i.type === type;
+    const pass = i.type === type && Object.keys(fields).every((k) => i[k] === fields[k]);
     if (!pass) fails++;
     console.log(`${pass ? 'PASS' : 'FAIL'}  intent "${text}" -> ${JSON.stringify(i)}`);
   }

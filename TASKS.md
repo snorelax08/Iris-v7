@@ -23,6 +23,12 @@
 - [ ] Dataset: IRIS-160 "safar khoobsurat hai" is labelled Safarnama, but LRCLIB's Safarnama lyrics don't contain that line; check the label
 - [ ] Seed list (`backend/music/discovery-seeds.json`) is hand-made: grow it from real use
 
+### Small bug pass (2026-12-22)
+- [x] Fixes and offline tests (see CHANGELOG)
+- [ ] Real mic + account check (docs/MANUAL_CHECKS.md, "Small bug pass")
+- [ ] Known gaps, not fixed (features): "what song is this", "play my liked songs" (needs a new Spotify permission), "<film> songs" is looked up as an artist, seeking by voice
+- [ ] Known limits: "play party rock anthem" (two genre words) still starts a mix
+
 ### UI later (Atharwa, 2026-12-20; not now)
 
 - Shuffle on/off button with a visible state indicator.

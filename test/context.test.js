@@ -134,7 +134,10 @@ for (const [first, reply, want, snap] of dialogs) {
     ['previous on the fresh play goes back to Kesariya', C.backTarget(h, R.uri, R.uri) === h[0]],
     ['after moving inside the new album, Spotify\'s previous', C.backTarget(C.remember(h, R2), R.uri, R2.uri) === null],
     ['nothing before it: Spotify\'s previous', C.backTarget([R], R.uri, R.uri) === null],
-    ['no Iris play yet: Spotify\'s previous', C.backTarget(h, null, R.uri) === null]
+    ['no Iris play yet: Spotify\'s previous', C.backTarget(h, null, R.uri) === null],
+    // Bug pass 2026-12-22: next, previous, previous went forward again instead of back.
+    ['next then previous: another previous goes to Kesariya', C.backTarget(C.remember(C.remember(h, R2), R), R.uri, R.uri).uri === K.uri],
+    ['asking for the earlier song again is a new play', C.remember(h, K, true).length === 3]
   ];
   let big = [];
   for (let i = 0; i < 25; i++) big = C.remember(big, { uri: 'spotify:track:' + i });
