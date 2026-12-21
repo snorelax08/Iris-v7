@@ -342,6 +342,7 @@ GEMINI_API_KEY=your_key           # free key from Google AI Studio; never commit
 IRIS_LLM_MODEL=gemini-3.5-flash-lite
 IRIS_LLM_TIMEOUT_MS=2500
 IRIS_LLM_DAILY_MAX=200            # calls per day, keeps it inside the free tier
+IRIS_LLM_FALLBACK_MODEL=          # optional second model when the main one is busy (adds wait)
 ```
 
 Only the spoken request text is sent. On Gemini's free tier Google may use that text to improve its products. A Google AI Pro / Gemini app subscription does not include API access. Measure it before switching it on: `npm run eval:llm` (needs the key; see `docs/MANUAL_CHECKS.md`). An `ANTHROPIC_API_KEY` on its own still selects the Anthropic provider, as before.

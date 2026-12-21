@@ -66,10 +66,10 @@ const timeoutMs = () => parseInt(env('IRIS_LLM_TIMEOUT_MS', env('AKON_LLM_TIMEOU
 
 // ---------------------------------------------------------------- providers (text in, text out)
 
-async function geminiCall(text, post) {
+async function geminiCall(text, post, opt) {
   // SEBAS check 2026-12-21: 2.5 models are "no longer available to new users" (404).
   // Google's current Flash-Lite is gemini-3.5-flash-lite; IRIS_LLM_MODEL overrides it.
-  const model = env('IRIS_LLM_MODEL', DEFAULT_GEMINI_MODEL);
+  const model = opt.model || env('IRIS_LLM_MODEL', DEFAULT_GEMINI_MODEL);
   const generationConfig = { temperature: 0, maxOutputTokens: 256, responseMimeType: 'application/json' };
   // Thinking adds seconds; a voice command can't wait. Flash-Lite already defaults to
   // "minimal"; other 3.x models get "low"; older 2.5 models take a budget of 0.
@@ -82,17 +82,17 @@ async function geminiCall(text, post) {
       contents: [{ role: 'user', parts: [{ text }] }],
       generationConfig
     },
-    { headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY, 'content-type': 'application/json' }, timeout: timeoutMs() }
+    { headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY, 'content-type': 'application/json' }, timeout: opt.timeout }
   );
   const c = res.data && res.data.candidates && res.data.candidates[0];
   return ((c && c.content && c.content.parts) || []).map((p) => p.text || '').join('');
 }
 
-async function anthropicCall(text, post) {
+async function anthropicCall(text, post, opt) {
   const res = await post(
     'https://api.anthropic.com/v1/messages',
-    { model: env('IRIS_LLM_MODEL', env('AKON_LLM_MODEL', 'claude-haiku-4-5')), max_tokens: 256, system: SYSTEM, messages: [{ role: 'user', content: text }] },
-    { headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, timeout: timeoutMs() }
+    { model: opt.model || env('IRIS_LLM_MODEL', env('AKON_LLM_MODEL', 'claude-haiku-4-5')), max_tokens: 256, system: SYSTEM, messages: [{ role: 'user', content: text }] },
+    { headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, timeout: opt.timeout }
   );
   return (res.data.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
 }
@@ -140,10 +140,26 @@ function underBudget() {
   return used < parseInt(env('IRIS_LLM_DAILY_MAX', '200'), 10);
 }
 
+// Busy or slow provider (SEBAS bake-off 2026-12-21: Gemini 503 "high demand" and timeouts).
+const RETRYABLE = (err) => !err.response || [429, 500, 502, 503, 504].includes(err.response.status);
+const describe = (err) => {
+  // Status and the provider's message only: never the request config (it holds the key).
+  const body = err.response && err.response.data && (err.response.data.error || err.response.data);
+  const msg = body && (body.message || (body.error && body.error.message));
+  return err.response ? `${err.response.status} ${msg || ''}`.trim() : err.message;
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
 /**
- * interpret(utterance, deps?) -> { kind, command, candidates }. Never throws: any error,
- * timeout, rate limit or exhausted budget gives { kind: 'unknown' } and the rules' answer stands.
- * deps.post is injectable for tests (defaults to axios.post).
+ * interpret(utterance, deps?) -> { kind, command, candidates, model?, failed? }.
+ * Never throws: any error, timeout, rate limit or exhausted budget gives kind 'unknown'
+ * with `failed` set (so a caller can tell "the call failed" from "the model didn't know"),
+ * and the rules' answer stands. Failed calls are not cached.
+ *
+ * deps (all optional): post (tests), timeout (ms), retries (extra tries on 429/5xx/timeouts,
+ * with backoff), fallbackModel (tried once if the main model stays busy).
+ * The app uses no retries: a voice command can't wait. IRIS_LLM_FALLBACK_MODEL sets the
+ * fallback for the app too (off by default, since it can double the wait).
  */
 async function interpret(utterance, deps = {}) {
   if (!enabled()) return EMPTY;
@@ -153,22 +169,36 @@ async function interpret(utterance, deps = {}) {
   if (cache.has(key)) return cache.get(key);
   if (!underBudget()) {
     console.warn('[Iris:llm] daily budget reached; rules only until tomorrow');
-    return EMPTY;
+    return Object.assign({}, EMPTY, { failed: 'budget' });
   }
-  used++;
   const call = PROVIDERS[providerName()];
-  try {
-    const answer = sanitize(parseJson(await call(text, deps.post || axios.post)));
-    if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
-    cache.set(key, answer);
-    return answer;
-  } catch (err) {
-    // Status and Google's/Anthropic's message only: never the request config (it holds the key).
-    const body = err.response && err.response.data && (err.response.data.error || err.response.data);
-    const msg = body && (body.message || (body.error && body.error.message));
-    console.warn('[Iris:llm] skipped:', err.response ? `${err.response.status} ${msg || ''}`.trim() : err.message);
-    return EMPTY;
+  const post = deps.post || axios.post;
+  const timeout = deps.timeout || timeoutMs();
+  const retries = deps.retries || 0;
+  const fallback = deps.fallbackModel || env('IRIS_LLM_FALLBACK_MODEL', '');
+  const models = [null];
+  if (fallback) models.push(fallback);
+  let last = null;
+  for (const model of models) {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      if (!underBudget()) return Object.assign({}, EMPTY, { failed: 'budget' });
+      used++;
+      try {
+        const answer = sanitize(parseJson(await call(text, post, { model, timeout })));
+        const out = model ? Object.assign({}, answer, { model }) : answer;
+        if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
+        cache.set(key, out);
+        return out;
+      } catch (err) {
+        last = err;
+        console.warn(`[Iris:llm] ${model ? `fallback ${model} ` : ''}skipped:`, describe(err));
+        if (!RETRYABLE(err)) break;
+        if (attempt < retries) await wait((deps.backoffMs || 2000) * Math.pow(2, attempt));
+      }
+    }
+    if (last && !RETRYABLE(last)) break; // bad key or bad request: another model won't help
   }
+  return Object.assign({}, EMPTY, { failed: last ? describe(last) : 'unknown' });
 }
 
 /** Song guesses only (the resolver's original interface). */

@@ -4,6 +4,7 @@
  *
  *   npm run eval:llm                          (uses IRIS_LLM_PROVIDER / GEMINI_API_KEY from .env)
  *   npm run eval:llm -- --model gemini-3.1-flash-lite
+ *   npm run eval:llm -- --fallback gemini-3.1-flash-lite   (used only when the main model stays busy)
  *
  * Needs a real key and internet (Gemini + LRCLIB), so it runs on your machine, not in CI.
  * No Spotify calls. Prints numbers only; writes evaluation/llm-bakeoff-<model>.json
@@ -38,6 +39,13 @@ if (!llm.enabled()) {
 }
 const MODEL = process.env.IRIS_LLM_MODEL || (llm.providerName() === 'gemini' ? llm.DEFAULT_GEMINI_MODEL : 'default');
 const DELAY = parseInt(process.env.IRIS_BAKEOFF_DELAY_MS || '4500', 10); // stay under free-tier per-minute limits
+// SEBAS run 2026-12-21: Gemini answered 503 "high demand" and took over 2.5 s. The eval waits
+// longer and retries (the app does not: a voice command can't wait). The latency it reports
+// is per successful call, so judge speed by the median, not by the retries.
+const fi = argv.indexOf('--fallback');
+const CALL = { timeout: parseInt(process.env.IRIS_BAKEOFF_TIMEOUT_MS || '15000', 10), retries: 3, backoffMs: 3000,
+  fallbackModel: fi >= 0 ? argv[fi + 1] : undefined };
+const ask = (q) => llm.interpret(q, CALL);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const rows = parseCsv(fs.readFileSync(path.join(__dirname, '..', '..', 'evaluation', 'iris_queries.csv'), 'utf8').replace(/^\uFEFF/, ''));
@@ -49,8 +57,8 @@ const sameTitle = (a, b) => { const x = normalize(a); const y = normalize(b); re
   let errors = 0;
 
   // A first call that must work, so a bad key or model doesn't waste 80 calls.
-  const ping = await llm.interpret('bhai agla gaana laga do yaar please');
-  if (ping.kind === 'unknown') {
+  const ping = await ask('bhai agla gaana laga do yaar please');
+  if (ping.failed) {
     console.log('The first test call failed (see the [Iris:llm] line above: key, model name or rate limit). Stopping.');
     console.log('A 404 about the model means Google retired it: try another with  npm run eval:llm -- --model gemini-3.1-flash-lite');
     process.exit(1);
@@ -63,9 +71,15 @@ const sameTitle = (a, b) => { const x = normalize(a); const y = normalize(b); re
   const msA = [];
   for (const r of toLlm) {
     const t0 = Date.now();
-    const ans = await llm.interpret(r.query);
+    const ans = await ask(r.query);
+    if (ans.failed) {
+      errors++;
+      out.a.push({ id: r.id, split: r.eval_split, query: r.query, expected: r.expected_intent, failed: ans.failed });
+      console.log(`A ${r.id} [${r.eval_split}] SKIP   "${r.query}" -> call failed after retries (${ans.failed}); not counted`);
+      await sleep(DELAY);
+      continue;
+    }
     msA.push(Date.now() - t0);
-    if (ans.kind === 'unknown' && !ans.candidates.length) errors++;
     let final = 'PLAY_TRACK';
     if (ans.kind === 'command') {
       const i = extractIntent(ans.command);
@@ -76,7 +90,7 @@ const sameTitle = (a, b) => { const x = normalize(a); const y = normalize(b); re
     let verdict = '';
     if (!expectedSong && final === r.expected_intent) { fixed++; verdict = 'FIXED'; }
     if (expectedSong && ans.kind === 'command' && final !== 'PLAY_TRACK') { broken++; verdict = 'BROKEN'; }
-    out.a.push({ id: r.id, split: r.eval_split, query: r.query, expected: r.expected_intent, kind: ans.kind, command: ans.command, final, verdict });
+    out.a.push({ id: r.id, split: r.eval_split, query: r.query, expected: r.expected_intent, kind: ans.kind, command: ans.command, final, verdict, model: ans.model || MODEL });
     console.log(`A ${r.id} [${r.eval_split}] ${verdict.padEnd(6)} "${r.query}" -> ${ans.kind}${ans.command ? ` "${ans.command}"` : ''}${ans.candidates.length ? ` (${ans.candidates.map((c) => c.title).join(' | ')})` : ''} => ${final} (expected ${r.expected_intent})`);
     await sleep(DELAY);
   }
@@ -84,8 +98,14 @@ const sameTitle = (a, b) => { const x = normalize(a); const y = normalize(b); re
   // ---------------------------------------------------------------- B
   let top1 = 0, top3 = 0, confirmed = 0, nB = 0;
   for (const r of rows.filter((x) => lyricIds.has(x.id) && x.expected_song_title)) {
+    const ans = await ask(r.query);
+    if (ans.failed) {
+      errors++;
+      console.log(`B ${r.id} SKIP "${r.query}" -> call failed after retries (${ans.failed}); not counted`);
+      await sleep(DELAY);
+      continue;
+    }
     nB++;
-    const ans = await llm.interpret(r.query);
     const c = ans.candidates;
     const at = c.findIndex((x) => sameTitle(x.title, r.expected_song_title));
     if (at === 0) top1++;
@@ -106,11 +126,13 @@ const sameTitle = (a, b) => { const x = normalize(a); const y = normalize(b); re
   console.log(`A. Rules' song searches sent to the LLM: ${toLlm.length}`);
   console.log(`   rules misses fixed:            ${pct(fixed, missedBefore)}`);
   console.log(`   real songs turned into commands (must be 0): ${broken}`);
-  console.log(`   latency median ${p(0.5)} ms, 90th percentile ${p(0.9)} ms; empty/failed answers ${errors}`);
+  console.log(`   latency median ${p(0.5)} ms, 90th percentile ${p(0.9)} ms (includes retries when Google was busy)`);
+  console.log(`   calls that failed even after retries (not counted above): ${errors}`);
+  if (errors > 0.1 * (toLlm.length + nB)) console.log('   !! More than 10% of calls failed: Google was overloaded. Rerun later before trusting these numbers.');
   console.log(`B. Lyric rows with a known song: ${nB}`);
   console.log(`   expected song top 1: ${pct(top1, nB)}, top 3: ${pct(top3, nB)} (plan target: top 3 >= 80%, top 1 >= 60%)`);
   console.log(`   LRCLIB confirms the line in the guessed song: ${pct(confirmed, nB)}`);
-  out.summary = { fixed, missedBefore, broken, sentToLlm: toLlm.length, top1, top3, confirmed, lyricRows: nB, medianMs: p(0.5), p90Ms: p(0.9), failed: errors };
+  out.summary = { failedCalls: errors, fixed, missedBefore, broken, sentToLlm: toLlm.length, top1, top3, confirmed, lyricRows: nB, medianMs: p(0.5), p90Ms: p(0.9), failed: errors };
   const file = path.join(__dirname, '..', '..', 'evaluation', `llm-bakeoff-${MODEL.replace(/[^a-z0-9.-]/gi, '_')}.json`);
   fs.writeFileSync(file, JSON.stringify(out, null, 2));
   console.log(`\nPer-row results: ${path.relative(process.cwd(), file)}`);

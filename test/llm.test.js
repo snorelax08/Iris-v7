@@ -72,6 +72,41 @@ const geminiReply = (obj) => ({ data: { candidates: [{ content: { parts: [{ text
   console.warn = warn;
   report(calls === 1, 'daily budget: the 2nd distinct call is not made');
 
+  // ---------------------------------------------------------------- busy provider: retries, fallback
+  {
+    setEnv({ IRIS_LLM_PROVIDER: 'gemini', GEMINI_API_KEY: FAKE_KEY });
+    const busy = Object.assign(new Error('busy'), { response: { status: 503, data: { error: { message: 'high demand' } } } });
+    const urls = [];
+    let k = 0;
+    const flaky = async (url) => { urls.push(url); if (++k < 3) throw busy; return geminiReply({ kind: 'command', command: 'next', candidates: [] }); };
+    console.warn = () => {};
+    const r1 = await llm.interpret('retry me', { post: flaky, retries: 3, backoffMs: 1 });
+    console.warn = warn;
+    report(r1.command === 'next' && urls.length === 3 && !r1.failed, `503 twice, then OK with retries (${urls.length} calls)`);
+
+    llm._reset();
+    urls.length = 0;
+    const alwaysBusyMain = async (url) => { urls.push(url); if (url.includes('gemini-3.5-flash-lite')) throw busy; return geminiReply({ kind: 'unknown', command: null, candidates: [] }); };
+    console.warn = () => {};
+    const r2 = await llm.interpret('fallback me', { post: alwaysBusyMain, retries: 1, backoffMs: 1, fallbackModel: 'gemini-3.1-flash-lite' });
+    console.warn = warn;
+    report(!r2.failed && r2.model === 'gemini-3.1-flash-lite' && urls.length === 3, `main model stays busy -> fallback model answers, and says so (${urls.length} calls)`);
+
+    llm._reset();
+    console.warn = () => {};
+    const r3 = await llm.interpret('no retries in the app', { post: async () => { throw busy; } });
+    console.warn = warn;
+    report(r3.kind === 'unknown' && /503/.test(r3.failed), `app default: one try, failure is marked (failed: "${r3.failed}")`);
+
+    llm._reset();
+    let n401 = 0;
+    const badKey = Object.assign(new Error('bad'), { response: { status: 400, data: { error: { message: 'API key not valid' } } } });
+    console.warn = () => {};
+    await llm.interpret('bad key', { post: async () => { n401++; throw badKey; }, retries: 3, backoffMs: 1, fallbackModel: 'x' });
+    console.warn = warn;
+    report(n401 === 1, 'a bad key is not retried or sent to the fallback');
+  }
+
   // ---------------------------------------------------------------- validation
   report(llm.sanitize({ kind: 'delete everything', command: 'x' }).kind === 'unknown', 'unknown kind -> unknown');
   report(llm.sanitize({ kind: 'command', command: '' }).kind === 'unknown', 'command without text -> unknown');
