@@ -1,5 +1,34 @@
 # TASKS.md — Akon Post-Audit Work
 
+## AI integration (plan: rules first + optional free LLM fallback)
+
+### Done
+- [x] Phase 0: cleaned dataset in `evaluation/`, slot columns, dev/test split, `npm run eval` with baseline regression check
+- [x] Dataset review (all 222 rows human reviewed 2026-12-20); split frozen
+- [x] Phase 1: rules NLU hardening (dev 153/155, held-out test 57/67 intent)
+- [x] Phase 2: artist/album/playlist context playback, restart, clarify, context references (stand-in Spotify verified)
+
+### Next
+- [ ] Remaining held-out misses are compound utterances ("skip this one and keep the playlist going", "isko hatao aur koi doosra gaana lagao"): candidates for the LLM fallback
+- [x] Combined check of Phases 1–2 on a real Premium account (2026-12-20)
+- [x] Phase 3: verified playback + shuffle/repeat (code + tests; real-account matrix passed 2026-12-20)
+- [x] Phase 4: conversational context + clarifying questions (code + tests; real-account checks passed 2026-12-20)
+- [x] Phase 5: discovery without the Recommendations API (code + offline tests; some requests tried for real)
+- [x] Phase 6: lyrics, verified against LRCLIB (code + offline tests; some lines tried for real). Without the LLM it finds title-like lines only
+- [x] LLM step: provider layer (Gemini free tier chosen 2026-12-21, off by default), reinterpretation of non-song requests, LLM lyric guesses checked by LRCLIB, `npm run eval:llm` bake-off (code + offline tests)
+- [x] Bake-off on SEBAS (2026-12-21): lyrics 16/17, commands not safe yet (1 song -> command, 5 s). Switched on for lyric lines only
+- [x] Lyric requests with Gemini on: owner reports the latest fix working (2026-12-21)
+- [ ] Fill in the Phase 5 rating sheet, and walk the rest of the lyric rows (docs/MANUAL_CHECKS.md)
+- [ ] Commands via LLM (`IRIS_LLM_FOR=all`): fix the song-turned-command case and the speed first, then re-run the bake-off
+- [ ] Dataset: IRIS-160 "safar khoobsurat hai" is labelled Safarnama, but LRCLIB's Safarnama lyrics don't contain that line; check the label
+- [ ] Seed list (`backend/music/discovery-seeds.json`) is hand-made: grow it from real use
+
+### UI later (Atharwa, 2026-12-20; not now)
+
+- Shuffle on/off button with a visible state indicator.
+- Logout button.
+- Seek by dragging/clicking the playback progress bar.
+
 ## v6 — "The Stage" + safe voice upgrades
 
 ### Done

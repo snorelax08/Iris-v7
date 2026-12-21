@@ -127,8 +127,38 @@ const intentCases = [
   ['option two', 'select_option'], ['the second one', 'select_option'], ['dusra wala', 'select_option'],
   ['wrong song', 'reject'], ['not this one', 'reject'],
   ['play stronger by kanye west', 'play_song'], ['play turn up the music', 'play_song'], ['play volume up', 'play_song'],
+  ['i want it louder', 'volume_up'], ['i need volume 50', 'volume_set'], ['mujhe volume kam chahiye', 'volume_down'],
   ['kesariya bajao', 'play_song'], ['ye tune kya kiya bajao', 'play_song'], ['can you play believer please', 'play_song'],
-  ['play stop crying your heart out', 'play_song'], ['kesariya', 'play_song']
+  ['play stop crying your heart out', 'play_song'], ['kesariya', 'play_song'],
+  // Phase 1: commands inside chatty Hinglish must not become song searches.
+  ['agla gaana chalao', 'next'], ['pichla gaana lagao', 'previous'], ['pause kar zara', 'pause'],
+  ['awaaz mute kar do', 'mute'], ['music ko unmute krna', 'unmute'], ['volume thoda tej karna', 'volume_up'],
+  ['bhai volume zara kam kar', 'volume_down'], ['option two select karo', 'select_option'],
+  ['nahi doosra nahi teesra wala', 'select_option'], ['no, not that song', 'reject'], ['ye gaana dobara chalao', 'restart'],
+  ['shuffle on karo', 'shuffle_on'], ['stop shuffling', 'shuffle_off'], ['repeat this song', 'repeat_track'],
+  ['woh movie wala gaana chalao', 'clarify'],
+  // Real-account check 2026-12-20: the spellings Chrome en-IN actually produced.
+  ['pause kar jara', 'pause'], ['music fir chalao', 'resume'], ['music fir se chalu karo', 'resume'],
+  ['yah gana dobara chalo', 'restart'], ['yah gana aap dobara chalo', 'restart'],
+  ['dusra nahin teesra wala', 'select_option'], ['are so movie wala gana chalao', 'clarify'], ['wala gana chalao', 'clarify'],
+  ['pyaar nahi ishq wala', 'play_song'],
+  ['repeat this playlist', 'repeat_context'], ['repeat this album', 'repeat_context'], ['repeat of', 'repeat_off'], ['chalo chaliye mindhal dobara', 'play_song'],
+  // Phase 1 guards: titles that look like preferences or commands stay songs.
+  ['play old town road', 'play_song'], ['play fast car', 'play_song'], ['play slow dancing in the dark', 'play_song'],
+  ['play believer acoustic', 'play_song'], ['play kar do o sanam lucky ali ka', 'play_song'], ['muje hawayein wala song sunao', 'play_song']
+];
+
+// Phase 1: fine-grained intent for structured requests (type stays play_song).
+const intentNameCases = [
+  ['play some coldplay', 'PLAY_ARTIST'], ['thoda lucky ali chala do', 'PLAY_ARTIST'], ['woh arman malik ka laga do', 'PLAY_ARTIST'],
+  ['purane kishore kumar ke gaane laga do', 'PLAY_ARTIST'], ['uska naya gaana chalao', 'PLAY_ARTIST'],
+  ['mujhe after hours album sunna hai', 'PLAY_ALBUM'], ['play my workout playlist', 'PLAY_PLAYLIST'],
+  ['play more songs like this', 'DISCOVER_SIMILAR'], ['iske jaise aur gaane chalao', 'DISCOVER_SIMILAR'],
+  ['play that again', 'PLAY_CONTEXT'], ['play a song from this album', 'PLAY_CONTEXT'],
+  ['which song has the line is this the real life', 'IDENTIFY_BY_LYRICS'],
+  ['play the song that goes hello darkness my old friend', 'IDENTIFY_BY_LYRICS'],
+  ['play energetic music for gym', 'DISCOVER_BY_ACTIVITY'], ['koi soft romantic punjabi track play karo', 'DISCOVER_BY_GENRE'],
+  ['mujhe nostalgic bollywood music sunna hai', 'DISCOVER_BY_MOOD'], ['play old town road', 'PLAY_TRACK']
 ];
 
 (async () => {
@@ -158,6 +188,13 @@ const intentCases = [
     const pass = i.type === type;
     if (!pass) fails++;
     console.log(`${pass ? 'PASS' : 'FAIL'}  intent "${text}" -> ${JSON.stringify(i)}`);
+  }
+
+  for (const [text, intent] of intentNameCases) {
+    const i = extractIntent(text);
+    const pass = i.intent === intent;
+    if (!pass) fails++;
+    console.log(`${pass ? 'PASS' : 'FAIL'}  intent name "${text}" -> ${i.intent}`);
   }
 
   console.log(fails ? `\n${fails} TEST(S) FAILED` : '\nALL TESTS PASSED');

@@ -40,32 +40,32 @@ Iris v7 combines browser speech recognition, a shared English/Hinglish intent pa
 | Candidate matching | Ranks Spotify search candidates and uses confidence decisions to avoid blindly choosing weak matches. |
 | Alternative selection | Supports presenting and selecting alternatives when a request is ambiguous. |
 | Spotify playback | Uses the Spotify Web Playback SDK to play music in the browser. |
-| Playback controls | Supports pause, resume, next, previous, mute and volume controls in the existing playback flow. |
+| Playback controls | Pause, resume, restart, next, previous, mute, volume, shuffle and repeat, each checked against the player's own state. |
+| Artists, albums, playlists | Plays them as a Spotify context, including your own private playlists. |
+| Mood, genre and activity | Builds a queue of up to 20 songs for requests such as "upbeat Punjabi songs for the gym". |
+| Context and questions | Understands "that artist", "this album" and "option two", and asks when a request is unclear. |
+| Lyric lines | Finds a song from a remembered line, checked against its real lyrics. |
 | Music ducking | Temporarily lowers playback volume while Iris listens and restores it when appropriate. |
 | Diagnostics | Exposes application, voice, authentication and playback diagnostics. |
 | Product analytics | Integrates PostHog event tracking for product behaviour. |
 
 ### Intent recognition: parser versus execution
 
-The shared `shared/intent.js` module recognises structured command categories. Recognition by the parser does **not** by itself guarantee that the frontend, backend and Spotify controller execute every category.
+`shared/intent.js` turns speech into a structured intent. Recognising a request is not the same as carrying it out correctly, so the two are tracked separately.
 
-The current parser taxonomy includes:
+| Area | Checked on a real Premium account |
+|---|---|
+| Songs, artists, albums, playlists, references ("that again") | Yes (2026-12-20) |
+| Pause, resume, next, previous, volume, shuffle, repeat | Yes (2026-12-20) |
+| Follow-up answers and clarifying questions | Yes (2026-12-20) |
+| Mood, genre, language and activity discovery | Some requests tried; the 12-request rating sheet is not filled in |
+| Lyric lines (LRCLIB, with optional Gemini) | Some lines tried; not the full table |
 
-- Track playback and track search
-- Album, playlist and artist requests
-- Playback controls, including pause, resume, next and previous
-- Volume increase, decrease, set and mute
-- Discovery by mood, genre, activity, language and era
-- Similar-music discovery
-- Lyrics-based identification
-- Refinement of a current discovery
-- Clarification, rejection and option selection
-
-Treat categories beyond the existing playback and song-resolution flows as **parser capabilities until their complete application path has been verified**. In particular, a parser result such as `PLAY_ALBUM`, `PLAY_PLAYLIST` or `DISCOVER_BY_MOOD` should not be interpreted as proof that Iris can already execute that request end to end.
+Parser accuracy on the evaluation set is in `evaluation/README.md`. Those numbers measure parsing only.
 
 ## Example voice commands
 
-The examples below illustrate the language the intent parser is designed to understand. Actual execution depends on the corresponding application handler being available.
+Examples of the language Iris understands. See the table above for what has been checked with real playback.
 
 ### Song requests
 
@@ -91,7 +91,7 @@ The examples below illustrate the language the intent parser is designed to unde
 | "Mute" | Mute playback |
 | "Option two" | Select the second suggested result |
 
-### Discovery requests recognised by the intent parser
+### Discovery requests
 
 ```text
 "Play something romantic"
@@ -103,11 +103,10 @@ The examples below illustrate the language the intent parser is designed to unde
 "Play something slower"
 ```
 
-### Artist, album and playlist requests recognised by the parser
+### Artist, album and playlist requests
 
 ```text
 "Play songs by Arijit Singh"
-"Play an album by The Weeknd"
 "Play the latest album by The Weeknd"
 "Play a playlist for studying"
 ```
@@ -116,6 +115,7 @@ The examples below illustrate the language the intent parser is designed to unde
 
 ```text
 "Play that song that goes I got the power"
+"Woh konsa gaana tha tum paas aaye"
 "Koi romantic gaana chalao"
 "Thoda chill music lagao"
 "Agla gaana play karo"
@@ -124,7 +124,7 @@ The examples below illustrate the language the intent parser is designed to unde
 
 ### Conversational refinement examples
 
-The parser includes intent categories for refining a current discovery. A multi-turn experience also requires the application to retain and pass the relevant conversation context.
+Iris remembers the current song, artist, album, options on screen and last discovery request.
 
 ```text
 "Play something romantic"
@@ -132,8 +132,6 @@ The parser includes intent categories for refining a current discovery. A multi-
 "Play another one"
 "Something in Hindi"
 ```
-
-Do not assume these follow-ups preserve context in every application flow unless that behaviour has been verified in the running application.
 
 ## How Iris works
 
@@ -145,7 +143,9 @@ flowchart TD
     D --> E{"Command category"}
     E -->|Track request| F["Music query resolution"]
     E -->|Playback control| G["Playback command handler"]
-    E -->|Discovery / other intent| H["Corresponding handler, if implemented"]
+    E -->|Artist / album / playlist| H["Collection lookup"]
+    E -->|Mood / genre / activity| Q["Discovery queue"]
+    E -->|Unclear request| R["Clarifying question"]
     F --> I["Spotify search"]
     I --> J["Candidate ranking and confidence decision"]
     J --> K{"Resolution"}
@@ -153,7 +153,8 @@ flowchart TD
     K -->|Ambiguous| M["Offer alternatives"]
     K -->|No match| N["Not found"]
     G --> L
-    H --> O["Handler-dependent outcome"]
+    H --> L
+    Q --> L
     D --> P["Product analytics"]
     J --> P
     L --> P
@@ -177,7 +178,7 @@ The parser includes English/Hinglish normalisation, command and control recognit
 
 For track requests, the music-resolution layer uses query parsing, Spotify search, candidate scoring and confidence decisions. The goal is to avoid playing the first result without considering whether it matches the requested title and artist.
 
-An optional Anthropic-powered fallback may help generate candidate interpretations for difficult or fragmented requests. The normal search and matching pipeline does not require this optional fallback.
+For a remembered lyric line, the top search results are checked against their lyrics on LRCLIB, and only a song whose lyrics contain the words is played. An optional LLM (Gemini or Anthropic) can suggest candidates for lines that are not in the title; its suggestions must pass the same check. Everything else works without it.
 
 ## Technology stack
 
@@ -191,7 +192,8 @@ An optional Anthropic-powered fallback may help generate candidate interpretatio
 | Authentication | Spotify OAuth 2.0 |
 | Intent recognition | Shared JavaScript parser (`shared/intent.js`) |
 | Song resolution | Query parsing, candidate ranking and confidence scoring |
-| Optional AI fallback | Anthropic API |
+| Lyrics check | LRCLIB (free, no key) |
+| Optional AI fallback | Gemini or Anthropic API |
 | Product analytics | PostHog |
 | Deployment | Render |
 | Testing | Node.js test suites; optional Playwright smoke tests |
@@ -259,12 +261,17 @@ Iris-v7/
 | `frontend/stage.js` | Drives the primary Iris interface and interaction states. |
 | `frontend/duck.js` | Handles volume reduction and restoration while listening. |
 | `frontend/flags.js` | Controls optional frontend features. |
+| `frontend/context.js` | Resolves references and answers to Iris's questions. |
+| `frontend/verify.js` | Confirms from player state that an action happened. |
 | `frontend/iris.js` | Renders the animated Iris eye. |
 | `backend/server.js` | Express server, static frontend hosting and API routes. |
 | `backend/auth.js` | Spotify OAuth, token handling and authentication diagnostics. |
 | `backend/music/query.js` | Parses and normalises music search queries. |
 | `backend/music/rank.js` | Scores and ranks candidate tracks. |
 | `backend/music/resolver.js` | Coordinates search, ranking and confidence decisions. |
+| `backend/music/collections.js` | Artist, album and playlist lookup. |
+| `backend/music/discovery.js` | Builds discovery queues, using `discovery-seeds.json`. |
+| `backend/music/lyrics.js` | Extracts lyric lines and checks them against LRCLIB. |
 | `backend/music/llm.js` | Optional AI-assisted candidate generation. |
 | `shared/intent.js` | Shared English/Hinglish command interpretation and structured intent output. |
 
@@ -334,12 +341,26 @@ PORT=8888
 
 The current authentication implementation may also require a valid `TOKEN_ENCRYPTION_KEY`. Check `.env.example` and `backend/auth.js` for the exact format and required settings. Do not reuse or replace a production encryption key for local testing.
 
-Optional AI-assisted song resolution:
+Optional LLM fallback (off by default; with the default `IRIS_LLM_FOR=lyrics` it is only asked about lyric lines):
 
 ```env
-ANTHROPIC_API_KEY=your_anthropic_api_key
-AKON_LLM_MODEL=claude-haiku-4-5
-AKON_LLM_TIMEOUT_MS=2500
+IRIS_LLM_PROVIDER=gemini          # none (default) | gemini | anthropic
+GEMINI_API_KEY=your_key           # free key from Google AI Studio; never commit it
+IRIS_LLM_MODEL=gemini-3.5-flash-lite
+IRIS_LLM_TIMEOUT_MS=2500
+IRIS_LLM_DAILY_MAX=200            # calls per day, keeps it inside the free tier
+IRIS_LLM_FALLBACK_MODEL=          # optional second model when the main one is busy (adds wait)
+IRIS_LLM_FOR=lyrics               # lyrics (default): only "the song that goes ..."; all: also missed commands
+IRIS_LLM_LYRIC_TIMEOUT_MS=9000    # a lyric search may wait longer than a command
+```
+
+Only the spoken request text is sent. On Gemini's free tier Google may use that text to improve its products. A Google AI Pro / Gemini app subscription does not include API access. Measure it before switching it on: `npm run eval:llm` (needs the key; see `docs/MANUAL_CHECKS.md`). An `ANTHROPIC_API_KEY` on its own still selects the Anthropic provider, as before.
+
+Optional lyrics check (Phase 6, free, no key; on by default):
+
+```env
+IRIS_LYRICS=off            # skip the LRCLIB lyrics check
+IRIS_LYRICS_TIMEOUT_MS=3500
 ```
 
 Optional Spotify search configuration:
@@ -347,8 +368,6 @@ Optional Spotify search configuration:
 ```env
 AKON_SEARCH_LIMIT=10
 ```
-
-The Anthropic configuration is optional; the normal search and matching pipeline is designed to work without it.
 
 **Never commit `.env` files, Spotify secrets, encryption keys or private API credentials.**
 
@@ -369,7 +388,7 @@ If your `.env` or server configuration uses a different port, use the URL printe
 ### 6. Connect Spotify and start listening
 
 1. Select **Connect Spotify**.
-2. Sign in and approve the requested permissions.
+2. Sign in and approve the requested permissions. If you signed in before playlist support was added, sign out and in once.
 3. Wait for the Spotify Web Playback SDK player to initialise.
 4. Allow microphone access in the browser.
 5. Say "Iris, play Believer" or use tap-to-talk.
@@ -403,7 +422,7 @@ Review the current analytics implementation and user-consent experience before u
 
 ## Testing
 
-The project includes automated test suites for matching, application contracts, voice behaviour and music ducking.
+The automated tests need no Spotify account, API key or network.
 
 Run the complete suite:
 
@@ -417,6 +436,12 @@ The test script currently runs:
 2. `node test/contract.test.js` — frontend DOM, scripts, APIs and route contracts.
 3. `node test/voice.test.js` — wake-word detection and microphone lifecycle behaviour.
 4. `node test/duck.test.js` — volume ducking and restoration behaviour.
+5. `node test/collections.test.js` — artist / album / playlist lookup (`POST /api/collection`) against a mock catalog.
+6. `node test/verify.test.js` — Phase 3 "done only when the player state matches" rules against a fake state stream.
+7. `node test/context.test.js` — Phase 4 references ("that", "uska", "the one you suggested") and replies to Iris's questions, against fixed session states.
+8. `node test/discovery.test.js` — Phase 5 discovery: every dataset discovery row's plan honours its slots and exclusions; the queue stays varied on a mock catalog.
+9. `node test/lyrics.test.js` — lyric lines are extracted and checked (mocked LRCLIB and Spotify).
+10. `node test/llm.test.js` — the optional LLM step (mocked provider).
 
 Run an individual suite with:
 
@@ -425,9 +450,15 @@ node test/matching.test.js
 node test/contract.test.js
 node test/voice.test.js
 node test/duck.test.js
+node test/collections.test.js
+node test/verify.test.js
+node test/context.test.js
+node test/discovery.test.js
+node test/lyrics.test.js
+node test/llm.test.js
 ```
 
-These automated tests do not, by themselves, prove that every parser intent is integrated with a live Spotify execution path. Perform manual testing with a connected Spotify account as well.
+They use stand-ins for Spotify, LRCLIB and the LLM, so also run the checks in `docs/MANUAL_CHECKS.md` with a real account.
 
 ### Manual testing
 
@@ -451,6 +482,14 @@ npm run smoke
 ```
 
 The smoke test uses Playwright when available. Check `package.json` and the smoke-test documentation for its setup requirements.
+
+### Dataset evaluation
+
+```bash
+npm run eval
+```
+
+Scores the intent parser against `evaluation/iris_queries.csv` (parser capability only, no Spotify calls). See `evaluation/README.md` for the dataset, the dev/test split and the `--check` regression gate.
 
 ## Deployment — Render
 
@@ -501,7 +540,9 @@ Do not assume that a local test or passing unit tests establish production secur
 - Browser speech recognition support varies by browser and operating system.
 - Microphone permission is required for voice interaction.
 - The browser/device must remain active for continuous voice interaction.
-- Parser recognition does not guarantee that every discovery, album, playlist, artist or conversational intent has a complete execution handler.
+- Compound sentences ("skip this one and keep the playlist going") are not reliably understood.
+- Discovery uses playlists, a hand-made artist list and keyword search, because Spotify's recommendation endpoints are not available to this app.
+- A lyric line that is not in the song title needs the optional LLM.
 - Live Spotify behaviour and authentication should be tested separately from automated unit tests.
 
 ## Roadmap
@@ -511,10 +552,9 @@ Potential areas for future development include:
 - More robust multi-user authentication and session management.
 - Better multilingual and Indian-accent speech handling.
 - More reliable wake-word activation across devices.
-- Improved song identification from lyrics and partial phrases.
-- End-to-end mood, genre, activity, language and era discovery.
-- Context-aware conversational follow-ups and user preferences.
-- Expanded album, artist and playlist playback flows.
+- Shuffle and logout buttons, and seeking from the progress bar.
+- Better discovery quality and user preferences.
+- Understanding compound commands.
 - Stronger product analytics, retention measurement and user consent controls.
 - Exploring a companion agent skill for AI coding agents and agent marketplaces.
 
@@ -538,7 +578,8 @@ Please preserve existing test coverage, document behavioural changes and never c
 - [Spotify Developer Platform](https://developer.spotify.com/documentation/web-api)
 - [Spotify Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk)
 - [PostHog](https://posthog.com/)
-- [Anthropic](https://www.anthropic.com/) — optional AI-assisted song resolution
+- [LRCLIB](https://lrclib.net/) — lyrics
+- [Google Gemini](https://ai.google.dev/) and [Anthropic](https://www.anthropic.com/) — optional AI-assisted song resolution
 - [Node.js](https://nodejs.org/)
 - [Express](https://expressjs.com/)
 

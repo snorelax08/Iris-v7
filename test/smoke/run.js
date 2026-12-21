@@ -53,18 +53,37 @@ function resolve(query) {
   return { body: { action: 'not_found', options: [], confidence: 0, source: 'fake', message: "I couldn't find that song. Try saying the title and the artist.", debug: { ms: 3, top: [] } } };
 }
 
+// Phase 2: fake /api/collection (artist / album / playlist -> context uri).
+const ctxOpt = (kind, id, name, sub) => ({ kind, uri: `spotify:${kind}:${id}`, id, name, artists: [sub], art: null, score: 0.95 });
+function collection(body) {
+  const q = String(body.query || body.title || body.artist || '').toLowerCase();
+  if (body.kind === 'artist' && q.includes('coldplay')) {
+    const c = ctxOpt('artist', 'coldplay', 'Coldplay', 'Artist');
+    return { action: 'play', context: c, options: [c], confidence: 0.95, kind: 'artist', message: 'Playing Coldplay.', debug: { ms: 2 } };
+  }
+  if (body.kind === 'album' && q.includes('after hours')) {
+    const c = ctxOpt('album', 'afterhours', 'After Hours', 'The Weeknd');
+    return { action: 'play', context: c, options: [c], confidence: 0.95, kind: 'album', message: 'Playing After Hours.', debug: { ms: 2 } };
+  }
+  if (body.kind === 'playlist' && q.includes('workout') && body.owner === 'me') {
+    const c = ctxOpt('playlist', 'myworkout', 'Workout', 'Playlist by me');
+    return { action: 'play', context: c, options: [c], confidence: 0.95, kind: 'playlist', message: 'Playing Workout.', debug: { ms: 2 } };
+  }
+  return { action: 'not_found', options: [], confidence: 0, kind: body.kind, message: `I couldn't find that ${body.kind}.`, debug: { ms: 2 } };
+}
+
 const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
 
 async function newPage(browser, { loggedIn = true, viewport = { width: 1440, height: 900 }, statusFailures = 0, reducedMotion = 'no-preference', firstRunDone = true, init = [] } = {}) {
   const ctx = await browser.newContext({ viewport, reducedMotion, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
-  const state = { resolves: [], statusCalls: 0, errors: [] };
+  const state = { resolves: [], collections: [], discovers: [], statusCalls: 0, errors: [] };
   page.on('pageerror', (e) => state.errors.push(String(e)));
   // App log lines ([Iris] ...) at level error are expected in failure scenarios; real exceptions are not.
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|^\[Iris\]/.test(m.text())) state.errors.push(m.text()); });
 
   const catalog = {};
-  Object.values(T).forEach((t) => { catalog[t.uri] = { name: t.name, artists: t.artists, art: t.art }; });
+  Object.values(T).forEach((t) => { catalog[t.uri] = { name: t.name, artists: t.artists, art: t.art, albumUri: t.albumUri }; });
   await page.addInitScript(FAKES);
   for (const sc of init) await page.addInitScript(sc);
   await page.addInitScript(`Object.assign(window.__catalog, ${JSON.stringify(catalog)});`);
@@ -95,6 +114,22 @@ async function newPage(browser, { loggedIn = true, viewport = { width: 1440, hei
       const r = resolve(body.query || '');
       await new Promise((res) => setTimeout(res, 120));
       return route.fulfill({ status: r.status || 200, contentType: 'application/json', body: JSON.stringify(r.body) });
+    }
+    if (p === '/api/collection') {
+      const body = JSON.parse(req.postData() || '{}');
+      state.collections.push(body);
+      await new Promise((res) => setTimeout(res, 60));
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(collection(body)) });
+    }
+    if (p === '/api/discover') {
+      // Phase 5: the real planner (backend/music/discovery.js) is tested in Node; here a
+      // fixed queue stands in for Spotify.
+      const body = JSON.parse(req.postData() || '{}');
+      state.discovers.push(body);
+      const tracks = Array.from({ length: 12 }, (_, i) => ({ uri: `spotify:track:disc${i}`, name: `Discovered ${i}`, artists: [`Artist ${i % 6}`] }));
+      const label = Object.values(body.preferences || {}).join(' ') || `like ${body.similarTo}`;
+      await new Promise((res) => setTimeout(res, 60));
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ action: 'play', tracks, label, message: `Playing ${label}: 12 songs.`, debug: { ms: 5, playlists: ['fake'], seeds: [] } }) });
     }
     let file = p === '/' ? '/index.html' : p;
     const full = file.startsWith('/shared/') ? path.join(ROOT, file) : path.join(ROOT, 'frontend', file);

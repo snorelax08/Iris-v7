@@ -51,6 +51,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let volumeBeforeMute = 70;
 
   let pendingPlayback = null;
+  let nowTrack = null; // Phase 2: current track from the SDK state (context references)
   let activeInputMode = "hands_free";
 
   function createCommandId() {
@@ -81,7 +82,14 @@ document.addEventListener('DOMContentLoaded', () => {
       volume_down: "volume_down",
       volume_set: "volume_set",
       mute: "mute",
-      unmute: "unmute"
+      unmute: "unmute",
+      restart: "restart",
+      clarify: "clarify",
+      shuffle_on: "shuffle",
+      shuffle_off: "shuffle",
+      repeat_track: "repeat",
+      repeat_context: "repeat",
+      repeat_off: "repeat"
     };
 
     return categories[type] || "other";
@@ -163,6 +171,10 @@ document.addEventListener('DOMContentLoaded', () => {
       },
       (state) => {
         const track = state.track_window && state.track_window.current_track;
+
+        // Phase 2: remember what is playing so "play that again", "a song from this
+        // album" and "more by this artist" act on it instead of searching for the words.
+        if (track) nowTrack = IrisContext.trackFromState(state);
 
         nowPlayingEl.textContent = track
           ? `${track.name} — ${track.artists.map((a) => a.name).join(', ')}`
@@ -380,10 +392,20 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     try {
-      const success = await SpotifyController.playTrack(
-        track.uri,
-        track.albumUri
-      );
+      // Phase 3: remember what was playing, so a context play can be confirmed by change.
+      const before = await SpotifyController.currentState().catch(() => null);
+      // Phase 2: an artist / album / playlist option plays as a context.
+      const success = track.kind
+        ? await SpotifyController.playContext(track.uri)
+        : await SpotifyController.playTrack(track.uri, track.albumUri);
+
+      // Phase 3: a 204 is not playback. Confirm against the player's own state.
+      if (success) {
+        const verified = await SpotifyController.verifyPlaying(track.kind ? 'play_context' : 'play_track', track.uri, before);
+        if (verified === false && seq === commandSeq) {
+          askUser(`Spotify accepted ${track.name}, but it isn't playing yet. Say it again if nothing starts.`, seq);
+        }
+      }
 
       if (!success) {
         analytics.capture("playback_failed", {
@@ -419,7 +441,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (e) {}
   }
 
-  async function resolveAndPlay(query, alternatives, implicit, seq, commandId) {
+  async function resolveAndPlay(query, alternatives, implicit, seq, commandId, fromLlm) {
     nowPlayingEl.textContent = `Searching: ${query}...`;
 
     const searchStartedAt = Date.now();
@@ -435,7 +457,8 @@ document.addEventListener('DOMContentLoaded', () => {
         body: JSON.stringify({
           query,
           alternatives,
-          implicit
+          implicit,
+          noReinterpret: !!fromLlm
         })
       });
 
@@ -474,7 +497,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     analytics.capture("song_search_completed", {
       command_id: commandId,
-      outcome: ["play", "choose", "not_found"].includes(result.action)
+      outcome: ["play", "choose", "not_found", "reinterpret"].includes(result.action)
         ? result.action
         : "error",
       latency_ms: Date.now() - searchStartedAt,
@@ -491,6 +514,18 @@ document.addEventListener('DOMContentLoaded', () => {
       `Resolve -> ${result.action} (${result.confidence}, ${result.source}, ${result.debug && result.debug.ms}ms) | ` +
       top.slice(0, 3).map((t) => `${t.track} = ${t.score}`).join(' | ')
     );
+    // Phase 6: show which picks LRCLIB confirmed have the words, so a miss can be traced.
+    if (result.debug && result.debug.lyric) {
+      dlog(`Lyrics "${result.debug.lyric}"${result.debug.lyricFrom ? ` (from ${result.debug.lyricFrom})` : ''} -> ${(result.debug.lyrics || []).join(' | ') || 'not checked'}`);
+    }
+
+    // LLM step: the request wasn't a song ("skip this one and keep the playlist going").
+    // The server's LLM gave a short command; run it through the normal rules path once.
+    if (result.action === 'reinterpret') {
+      dlog(`LLM read "${query}" as "${result.command}"`);
+      await handleCommand(result.command, `${query} (understood as "${result.command}")`, [], true);
+      return;
+    }
 
     if (result.action === 'play') {
       setPending([result.track, ...result.alternatives], 0);
@@ -537,6 +572,139 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // ---------------------------------------------------------------- Phase 2: structured intents
+
+  // A request that needs a question rather than a search ("woh movie wala gaana",
+  // "play that again" with nothing played yet). Never turns the words into a search.
+  // Phase 4: the question Iris is waiting on, so a bare reply ("Kesariya") is read as
+  // its answer. Cleared by the next command, whatever it is.
+  let awaiting = null;
+
+  function askUser(message, seq, waitFor) {
+    if (seq !== commandSeq) return;
+    if (waitFor) awaiting = Object.assign({ at: Date.now() }, waitFor);
+    dlog(`Clarify: ${message}`, 'warn');
+    resolvedUi({ action: 'clarify', message, options: [], alternatives: [] });
+  }
+
+  async function resolveCollectionAndPlay(request, seq, commandId) {
+    nowPlayingEl.textContent = `Searching: ${request.title || request.query || request.artist}...`;
+    const startedAt = Date.now();
+    let result;
+    try {
+      const res = await fetch('/api/collection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request)
+      });
+      if (!res.ok) throw new Error(`collection returned ${res.status}`);
+      result = await res.json();
+    } catch (err) {
+      dlog(`${request.kind} lookup failed: ${err.message}`, 'error');
+      if (seq === commandSeq) nowPlayingEl.textContent = 'Search failed — try again';
+      resolvedUi({ action: 'error', message: 'Search failed — try again' });
+      return;
+    }
+
+    analytics.capture("song_search_completed", {
+      command_id: commandId,
+      outcome: ["play", "choose", "not_found"].includes(result.action) ? result.action : "error",
+      latency_ms: Date.now() - startedAt,
+      confidence_bucket: confidenceBucket(result.confidence),
+      candidate_count: (result.options || []).length,
+      used_llm_fallback: false
+    });
+
+    if (seq !== commandSeq) return;
+    dlog(`Collection (${request.kind}) -> ${result.action} (${result.confidence})`);
+
+    if (result.action === 'play') {
+      setPending(result.options, 0);
+      await playResolved(result.context, seq, commandId);
+      resolvedUi({ action: 'play', message: result.message, options: result.options, alternatives: result.options.slice(1) });
+      return;
+    }
+    if (result.action === 'choose') {
+      setPending(result.options);
+      nowPlayingEl.textContent = result.message;
+      resolvedUi({ action: 'choose', message: result.message, options: result.options, alternatives: [] });
+      return;
+    }
+    setPending([]);
+    nowPlayingEl.textContent = result.message;
+    resolvedUi({ action: 'not_found', message: result.message, options: [], alternatives: [] });
+  }
+
+  // Phase 5: mood / genre / language / activity / "like X" -> a varied queue.
+  let lastDiscovery = null;
+  async function discoverAndPlay(request, seq, commandId) {
+    nowPlayingEl.textContent = 'Finding songs...';
+    let result;
+    try {
+      const res = await fetch('/api/discover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request)
+      });
+      if (!res.ok) throw new Error(`discover returned ${res.status}`);
+      result = await res.json();
+    } catch (err) {
+      dlog(`Discovery failed: ${err.message}`, 'error');
+      if (seq === commandSeq) nowPlayingEl.textContent = 'Search failed — try again';
+      resolvedUi({ action: 'error', message: 'Search failed — try again' });
+      return;
+    }
+    if (seq !== commandSeq) return;
+    const d = result.debug || {};
+    dlog(`Discover "${result.label}" -> ${result.action}, ${result.tracks.length} songs (playlists: ${(d.playlists || []).join(' | ') || 'none'}; seeds: ${(d.seeds || []).join(', ') || 'none'})`);
+    if (result.action !== 'play') {
+      nowPlayingEl.textContent = result.message;
+      resolvedUi({ action: 'not_found', message: result.message, options: [], alternatives: [] });
+      return;
+    }
+    lastDiscovery = request;
+    setPending([]);
+    const first = result.tracks[0];
+    const before = await SpotifyController.currentState().catch(() => null);
+    const ok = await trackCommandAction(commandId, 'discover', () => SpotifyController.playUris(result.tracks.map((t) => t.uri)));
+    if (ok) {
+      const verified = await SpotifyController.verifyPlaying('play_track', first.uri, before);
+      if (verified === false) askUser(`Spotify accepted the ${result.label} songs, but nothing is playing yet. Say it again if nothing starts.`, seq);
+    }
+    resolvedUi({ action: 'play', message: result.message, options: [], alternatives: [] });
+  }
+
+  // Returns true when the intent was handled here; false sends it down the existing
+  // track-search path (plain songs and lyrics until Phase 6).
+  // Phase 4: the reference rules live in frontend/context.js (tested offline);
+  // this only carries out the plan. Returns false when the normal search should run.
+  async function handleStructured(intent, seq, commandId) {
+    const opts = pendingOptions();
+    const p = IrisContext.plan(intent, { now: nowTrack, options: opts, current: pending.current, discovery: lastDiscovery });
+    switch (p.do) {
+      case 'play': {
+        const i = opts.indexOf(p.target);
+        if (i >= 0) pending.current = i;
+        await playResolved(p.target, seq, commandId);
+        return true;
+      }
+      case 'collection':
+        await resolveCollectionAndPlay(p.request, seq, commandId);
+        return true;
+      case 'discover':
+        await discoverAndPlay(p.request, seq, commandId);
+        return true;
+      case 'resume':
+        await runControl(commandId, 'resume', 'resume', undefined, seq);
+        return true;
+      case 'ask':
+        askUser(p.message, seq, p.awaiting);
+        return true;
+      default:
+        return false;
+    }
+  }
+
   const OPTION_WORDS = ['one', 'two', 'three'];
 
   window.addEventListener('iris:select', (e) => {
@@ -560,16 +728,37 @@ document.addEventListener('DOMContentLoaded', () => {
 
     currentVolume = Math.max(0, Math.min(100, currentVolume + delta));
 
-    return SpotifyController.setVolume(currentVolume);
+    return currentVolume;
   }
 
-  async function handleCommand(command, fullTranscript, altCommands = []) {
+  // Phase 3: every control goes through SpotifyController.control, which reads the
+  // player's own state afterwards. Iris only stays quiet when Spotify confirms it.
+  const CONTROL_WORDS = {
+    pause: 'pause', resume: 'resume', next: 'skip to the next song', previous: 'go back a song',
+    restart: 'restart the song', volume: 'change the volume', shuffle: 'change shuffle', repeat: 'change repeat'
+  };
+  async function runControl(commandId, category, kind, arg, seq) {
+    let outcome = null;
+    await trackCommandAction(commandId, category, async () => {
+      outcome = await SpotifyController.control(kind, arg);
+      return outcome.ok && outcome.verified !== false;
+    });
+    if (outcome && outcome.verified === false) {
+      askUser(`I asked Spotify to ${CONTROL_WORDS[kind]}, but the player doesn't show it. Try again?`, seq);
+    }
+    return outcome;
+  }
+
+  async function handleCommand(command, fullTranscript, altCommands = [], fromLlm = false) {
     lastCommandEl.textContent = fullTranscript;
 
     const seq = ++commandSeq;
     const commandId = createCommandId();
 
-    const intent = AkonIntent.extractIntent(command);
+    // Phase 4: a bare reply to Iris's last question is read as its answer.
+    const intent = IrisContext.answer(AkonIntent.extractIntent(command), awaiting, Date.now());
+    awaiting = null;
+    if (intent.answered) dlog(`Answer to the last question (${intent.answered}): "${intent.query}"`);
     const category = commandCategory(intent.type);
 
     const isTapped = fullTranscript.includes("(tapped)");
@@ -594,6 +783,8 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       switch (intent.type) {
         case 'play_song': {
+          if (await handleStructured(intent, seq, commandId)) break;
+
           const alts = altCommands
             .map((a) => AkonIntent.extractIntent(a))
             .filter((i) => i.type === 'play_song')
@@ -604,7 +795,8 @@ document.addEventListener('DOMContentLoaded', () => {
             alts,
             intent.implicit,
             seq,
-            commandId
+            commandId,
+            fromLlm
           );
 
           break;
@@ -650,72 +842,40 @@ document.addEventListener('DOMContentLoaded', () => {
 
             await playResolved(opts[nextIdx], seq, commandId);
           } else {
-            await trackCommandAction(
-              commandId,
-              "next",
-              () => SpotifyController.nextTrack()
-            );
+            await runControl(commandId, "next", 'next', undefined, seq);
           }
 
           break;
         }
 
         case 'pause':
-          await trackCommandAction(
-            commandId,
-            "pause",
-            () => SpotifyController.pause()
-          );
+          await runControl(commandId, "pause", 'pause', undefined, seq);
           break;
 
         case 'resume':
-          await trackCommandAction(
-            commandId,
-            "resume",
-            () => SpotifyController.resume()
-          );
+          await runControl(commandId, "resume", 'resume', undefined, seq);
           break;
 
         case 'next':
-          await trackCommandAction(
-            commandId,
-            "next",
-            () => SpotifyController.nextTrack()
-          );
+          await runControl(commandId, "next", 'next', undefined, seq);
           break;
 
         case 'previous':
-          await trackCommandAction(
-            commandId,
-            "previous",
-            () => SpotifyController.previousTrack()
-          );
+          await runControl(commandId, "previous", 'previous', undefined, seq);
           break;
 
         case 'volume_up':
-          await trackCommandAction(
-            commandId,
-            "volume_up",
-            () => changeVolume(intent.step || 15)
-          );
+          await runControl(commandId, "volume_up", 'volume', await changeVolume(intent.step || 15), seq);
           break;
 
         case 'volume_down':
-          await trackCommandAction(
-            commandId,
-            "volume_down",
-            () => changeVolume(-(intent.step || 15))
-          );
+          await runControl(commandId, "volume_down", 'volume', await changeVolume(-(intent.step || 15)), seq);
           break;
 
         case 'volume_set':
           currentVolume = intent.value;
 
-          await trackCommandAction(
-            commandId,
-            "volume_set",
-            () => SpotifyController.setVolume(currentVolume)
-          );
+          await runControl(commandId, "volume_set", 'volume', currentVolume, seq);
 
           break;
 
@@ -724,22 +884,42 @@ document.addEventListener('DOMContentLoaded', () => {
 
           if (v) volumeBeforeMute = v;
 
-          await trackCommandAction(
-            commandId,
-            "mute",
-            () => SpotifyController.setVolume(0)
-          );
+          await runControl(commandId, "mute", 'volume', 0, seq);
 
           break;
         }
 
-        case 'unmute':
-          await trackCommandAction(
-            commandId,
-            "unmute",
-            () => SpotifyController.setVolume(volumeBeforeMute || 60)
-          );
+        case 'restart':
+          await runControl(commandId, "restart", 'restart', undefined, seq);
+          break;
 
+        case 'clarify':
+          await handleStructured(intent, seq, commandId);
+          break;
+
+        case 'unmute':
+          await runControl(commandId, "unmute", 'volume', volumeBeforeMute || 60, seq);
+
+          break;
+
+        case 'shuffle_on':
+          await runControl(commandId, "shuffle_on", 'shuffle', true, seq);
+          break;
+
+        case 'shuffle_off':
+          await runControl(commandId, "shuffle_off", 'shuffle', false, seq);
+          break;
+
+        case 'repeat_track':
+          await runControl(commandId, "repeat_track", 'repeat', 'track', seq);
+          break;
+
+        case 'repeat_context':
+          await runControl(commandId, "repeat_context", 'repeat', 'context', seq);
+          break;
+
+        case 'repeat_off':
+          await runControl(commandId, "repeat_off", 'repeat', 'off', seq);
           break;
 
         default:

@@ -308,6 +308,193 @@ module.exports = async function scenarios(browser, h) {
     await ctx.close();
   }
 
+  // ---------------------------------------------------------------- Phase 2: structured intents
+  {
+    const { page, ctx, state } = await newPage(browser);
+    await waitFor(async () => (await text(page, '#listeningStatus')) === 'Player ready');
+    await waitFor(() => bodyHas(page, 'phase-idle'));
+    await page.mouse.click(5, 895);
+    const api = () => page.evaluate(() => window.__api.slice());
+    const playedContext = (uri) => api().then((a) => a.some((l) => /PUT \/me\/player\/play/.test(l))).then(async (ok) => ok && (await page.evaluate((u) => window.__player && window.__player.state && window.__player.state.track_window.current_track.uri === u, uri)));
+
+    // Nothing played yet: a reference asks instead of searching.
+    await say(page, 'iris play that again');
+    check(await waitFor(async () => /Nothing has played yet/.test(await text(page, '#phaseCaption') || '') || /Nothing has played yet/.test(await text(page, '#matchHint') || '')), 'phase2: "play that again" with nothing played asks');
+    check(state.resolves.length === 0, `phase2: reference is not searched (resolves=${JSON.stringify(state.resolves)})`);
+
+    await say(page, 'iris play some coldplay');
+    check(await waitFor(() => state.collections.some((c) => c.kind === 'artist' && c.query === 'coldplay')), 'phase2: "play some coldplay" asks /api/collection for the artist');
+    check(await waitFor(() => playedContext('spotify:artist:coldplay')), 'phase2: artist plays as a context');
+
+    await say(page, 'iris mujhe after hours album sunna hai');
+    check(await waitFor(() => state.collections.some((c) => c.kind === 'album' && c.title === 'after hours')), 'phase2: Hinglish album request resolves the album');
+    check(await waitFor(() => playedContext('spotify:album:afterhours')), 'phase2: album plays as a context');
+
+    await say(page, 'iris play my workout playlist');
+    check(await waitFor(() => state.collections.some((c) => c.kind === 'playlist' && c.owner === 'me')), 'phase2: "my workout playlist" looks in the user\'s playlists');
+    check(await waitFor(() => playedContext('spotify:playlist:myworkout')), 'phase2: playlist plays as a context');
+
+    await say(page, 'iris play believer');
+    await waitFor(async () => /Believer/.test(await text(page, '#nowPlaying')));
+    await say(page, 'iris restart');
+    check(await waitFor(async () => (await calls(page)).includes('seek:0')), 'phase2: "restart" seeks to 0 via the SDK');
+    await say(page, 'iris ye gaana dobara chalao');
+    check(await waitFor(async () => (await calls(page)).filter((c) => c === 'seek:0').length >= 2), 'phase2: "ye gaana dobara chalao" restarts');
+
+    const resolvesBefore = state.resolves.length;
+    const playsBefore = (await api()).filter((l) => /\/me\/player\/play/.test(l)).length;
+    await say(page, 'iris play that again');
+    check(await waitFor(async () => (await api()).filter((l) => /\/me\/player\/play/.test(l)).length > playsBefore), 'phase2: "play that again" replays the current track');
+    await say(page, 'iris uska naya gaana chalao');
+    check(await waitFor(() => playedContext('spotify:artist:imaginedragons')), 'phase2: "uska naya gaana" plays the current artist');
+    await say(page, 'iris play believer');
+    await waitFor(() => playedContext('spotify:track:believer'));
+    await say(page, 'iris play a song from this album');
+    check(await waitFor(() => playedContext('spotify:album:believer')), 'phase2: "a song from this album" plays the current album');
+    await say(page, 'iris woh movie wala gaana chalao');
+    check(await waitFor(async () => /Which song do you mean/.test(await text(page, '#phaseCaption') || '') || /Which song do you mean/.test(await text(page, '#matchHint') || '')), 'phase2: vague request asks a question');
+    await say(page, 'iris play more songs like this');
+    await sleep(400);
+    check(state.resolves.length === resolvesBefore + 1, `phase2: references never become song searches (new: ${JSON.stringify(state.resolves.slice(resolvesBefore))})`);
+    check(state.errors.length === 0, `phase2: no page errors ${state.errors.join(' | ')}`);
+    await ctx.close();
+  }
+
+  // ---------------------------------------------------------------- Phase 3: verified control
+  {
+    const { page, ctx, state } = await newPage(browser);
+    await waitFor(async () => (await text(page, '#listeningStatus')) === 'Player ready');
+    await waitFor(() => bodyHas(page, 'phase-idle'));
+    await page.mouse.click(5, 895);
+    const logs = () => page.evaluate(() => window.AkonDebug.logs.join('\n'));
+    const logged = (re) => waitFor(async () => re.test(await logs()), 6000);
+    const api = () => page.evaluate(() => window.__api.slice());
+    const ps = () => page.evaluate(() => window.__player.state);
+    const hint = async () => (await text(page, '#phaseCaption') || '') + ' ' + (await text(page, '#matchHint') || '');
+
+    await say(page, 'iris play believer');
+    check(await logged(/Verified: playing spotify:track:believer/), 'phase3: a track play is confirmed from player state');
+    await say(page, 'iris shuffle on karo');
+    check(await waitFor(async () => (await api()).some((l) => /PUT \/me\/player\/shuffle\?state=true&device_id=fake-device/.test(l))), 'phase3: "shuffle on karo" calls shuffle on this device');
+    check(await logged(/Verified: shuffle/) && (await ps()).shuffle === true, 'phase3: shuffle on is verified');
+    await say(page, 'iris repeat this song');
+    check(await logged(/Verified: repeat/) && (await ps()).repeat_mode === 2, 'phase3: repeat track is verified');
+    await say(page, 'iris repeat off');
+    check(await waitFor(async () => (await ps()).repeat_mode === 0), 'phase3: repeat off');
+    await say(page, 'iris next');
+    check(await logged(/Verified: next/), 'phase3: next is verified by a track change');
+    await say(page, 'iris pause');
+    check(await logged(/Verified: pause/) && (await ps()).paused === true, 'phase3: pause is verified');
+    await say(page, 'iris resume');
+    check(await logged(/Verified: resume/), 'phase3: resume is verified');
+    await say(page, 'iris volume 40');
+    check(await logged(/Verified: volume/), 'phase3: volume is verified');
+
+    // Spotify accepts but the player never changes: retry once, then tell the user.
+    await page.evaluate(() => { window.__stuck = true; });
+    const pausesBefore = (await calls(page)).filter((c) => c === 'pause').length;
+    await say(page, 'iris pause');
+    check(await waitFor(async () => /doesn.t show it/.test(await hint()), 8000), 'phase3: an unconfirmed pause tells the user');
+    check((await calls(page)).filter((c) => c === 'pause').length === pausesBefore + 2, 'phase3: pause retried exactly once');
+    const nextsBefore = (await calls(page)).filter((c) => c === 'nextTrack').length;
+    await say(page, 'iris next');
+    await logged(/Unverified: next/);
+    check((await calls(page)).filter((c) => c === 'nextTrack').length === nextsBefore + 1, 'phase3: next is never retried (no double skip)');
+    await page.evaluate(() => { window.__stuck = false; });
+    check(state.errors.length === 0, `phase3: no page errors ${state.errors.join(' | ')}`);
+    await ctx.close();
+  }
+
+  // ---------------------------------------------------------------- Phase 4: context + clarifying questions
+  {
+    const { page, ctx, state } = await newPage(browser);
+    await waitFor(async () => (await text(page, '#listeningStatus')) === 'Player ready');
+    await waitFor(() => bodyHas(page, 'phase-idle'));
+    await page.mouse.click(5, 895);
+    const hint = async () => (await text(page, '#phaseCaption') || '') + ' ' + (await text(page, '#matchHint') || '');
+    const curUri = () => page.evaluate(() => window.__player && window.__player.state && window.__player.state.track_window.current_track.uri);
+
+    // Iris asks, the user answers with just the song name: the answer keeps "Arijit".
+    await say(page, 'iris play that song by arijit');
+    check(await waitFor(async () => /Which Arijit song/.test(await hint())), 'phase4: "that song by Arijit" asks which one');
+    check(state.resolves.length === 0, 'phase4: the question searches nothing');
+    await say(page, 'iris kesariya');
+    check(await waitFor(() => state.resolves.includes('kesariya arijit')), `phase4: the answer is searched with the artist (${JSON.stringify(state.resolves)})`);
+
+    // A command after a question is still a command.
+    await say(page, 'iris play that song by arijit');
+    await waitFor(async () => /Which Arijit song/.test(await hint()));
+    const n = state.resolves.length;
+    await say(page, 'iris pause');
+    check(await waitFor(async () => (await calls(page)).includes('pause')) && state.resolves.length === n, 'phase4: "pause" after a question pauses');
+
+    // More by the artist playing now.
+    await say(page, 'iris play believer');
+    await waitFor(async () => (await curUri()) === 'spotify:track:believer');
+    await say(page, 'iris now play more songs by that artist');
+    check(await waitFor(async () => (await curUri()) === 'spotify:artist:imaginedragons'), 'phase4: "more songs by that artist" plays the current artist');
+
+    // Previous crosses back over Iris's last play (Spotify's own previous can't leave
+    // the new song's album). Voice and the dock button behave the same.
+    await say(page, 'iris play believer');
+    await waitFor(async () => (await curUri()) === 'spotify:track:believer');
+    await say(page, 'iris play stronger');
+    await waitFor(async () => /Did you mean/.test(await hint()) || (await page.$('.option-card, [data-option]')) !== null);
+    await say(page, 'iris option one');
+    await waitFor(async () => (await curUri()) === 'spotify:track:strongerk');
+    await say(page, 'iris previous song');
+    check(await waitFor(async () => (await curUri()) === 'spotify:track:believer'), 'phase4: "previous" after a new play goes back to the song before it');
+    await say(page, 'iris play stronger');
+    await sleep(300);
+    await say(page, 'iris option two');
+    await waitFor(async () => (await curUri()) === 'spotify:track:strongerc');
+    await page.click('#dockPrev');
+    check(await waitFor(async () => (await curUri()) === 'spotify:track:believer'), 'phase4: the previous button does the same');
+    await say(page, 'iris next');
+    await waitFor(async () => (await curUri()) === 'spotify:track:believer:next');
+    const prevCalls = (await calls(page)).filter((c) => c === 'previousTrack').length;
+    await say(page, 'iris previous');
+    check(await waitFor(async () => (await calls(page)).filter((c) => c === 'previousTrack').length > prevCalls), 'phase4: inside one album, previous is Spotify\'s own');
+
+    // Opposite wishes get a question.
+    await say(page, 'iris play sad happy songs');
+    check(await waitFor(async () => /sad or happy/.test(await hint())), 'phase4: "sad happy songs" asks which');
+    check(state.errors.length === 0, `phase4: no page errors ${state.errors.join(' | ')}`);
+    await ctx.close();
+  }
+
+  // ---------------------------------------------------------------- Phase 5: discovery
+  {
+    const { page, ctx, state } = await newPage(browser);
+    await waitFor(async () => (await text(page, '#listeningStatus')) === 'Player ready');
+    await waitFor(() => bodyHas(page, 'phase-idle'));
+    await page.mouse.click(5, 895);
+    const api = () => page.evaluate(() => window.__api.slice());
+    const curUri = () => page.evaluate(() => window.__player && window.__player.state && window.__player.state.track_window.current_track.uri);
+    const last = () => state.discovers[state.discovers.length - 1] || {};
+
+    await say(page, 'iris play upbeat punjabi songs for the gym');
+    check(await waitFor(() => state.discovers.length === 1), 'phase5: a mood/genre/activity request asks /api/discover');
+    const d = last();
+    check(d.preferences && d.preferences.activity === 'workout' && d.preferences.energy === 'upbeat' && d.preferences.genre === 'punjabi', `phase5: all three wishes are sent (${JSON.stringify(d.preferences)})`);
+    check(state.resolves.length === 0, 'phase5: discovery is not a song-title search');
+    check(await waitFor(async () => (await api()).some((l) => /PUT \/me\/player\/play\?device_id=fake-device/.test(l))) && await waitFor(async () => (await curUri()) === 'spotify:track:disc0'), 'phase5: the queue plays on this device');
+
+    await say(page, 'iris same vibe but choose a different singer');
+    check(await waitFor(() => state.discovers.length === 2), 'phase5: "same vibe" runs discovery again');
+    const d2 = last();
+    const singer = await page.evaluate(() => window.__player.state.track_window.current_track.artists[0].name);
+    check(d2.preferences && d2.preferences.genre === 'punjabi' && (d2.exclude || []).includes(`artist:${singer}`), `phase5: same wishes, current singer excluded (${JSON.stringify(d2)})`);
+
+    await say(page, 'iris play more songs like this');
+    check(await waitFor(() => state.discovers.length === 3 && last().similarTo), `phase5: "more like this" asks for songs like the current artist (${JSON.stringify(last())})`);
+
+    await say(page, 'iris kuch romantic chalao but arijit ke alawa');
+    check(await waitFor(() => state.discovers.length === 4 && (last().exclude || []).includes('artist:arijit')), `phase5: "Arijit ke alawa" leaves Arijit out (${JSON.stringify(last())})`);
+    check(state.errors.length === 0, `phase5: no page errors ${state.errors.join(' | ')}`);
+    await ctx.close();
+  }
+
   // ---------------------------------------------------------------- reduced motion + eye render
   {
     const { page, ctx, state } = await newPage(browser, { reducedMotion: 'reduce' });

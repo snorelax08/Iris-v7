@@ -45,6 +45,11 @@ const SpotifyController = (() => {
   let deviceActivated = false;
   let accessToken = null;
   let onStateChangeCallback = null;
+  // Phase 4 follow-up: what played, and the first song of Iris's latest play, so
+  // "previous" can cross back over a new context (see IrisContext.backTarget).
+  let history = [];
+  let freshPending = false;
+  let freshUri = null;
 
   // --- Fix: race condition on SDK readiness ---
   // window.onSpotifyWebPlaybackSDKReady is called by the externally-loaded
@@ -144,6 +149,14 @@ const SpotifyController = (() => {
     });
 
     player.addListener('player_state_changed', (state) => {
+      const t = window.IrisContext && IrisContext.trackFromState(state);
+      if (t) {
+        if (freshPending && (!history.length || history[history.length - 1].uri !== t.uri)) {
+          freshUri = t.uri;
+          freshPending = false;
+        }
+        history = IrisContext.remember(history, t);
+      }
       if (state && onStateChangeCallback) onStateChangeCallback(state);
     });
 
@@ -249,6 +262,7 @@ const SpotifyController = (() => {
       return false;
     }
 
+    freshPending = true;
     const bodyFor = (withContext) =>
       withContext
         ? { context_uri: contextUri, offset: { uri }, position_ms: 0 }
@@ -277,6 +291,70 @@ const SpotifyController = (() => {
     const ok = good(res);
     log(ok ? `Playing ${uri}` : `Play failed after retry (status ${res.status})`, ok ? 'info' : 'error');
     return ok;
+  }
+
+  // Phase 2: play a whole artist / album / playlist (context uri from /api/collection).
+  async function playContext(contextUri) {
+    await ensureActiveDevice();
+    if (!deviceId) {
+      log('Cannot play — no active Iris Web Player device', 'error');
+      return false;
+    }
+    freshPending = true;
+    const attempt = () =>
+      apiRequest(`https://api.spotify.com/v1/me/player/play?device_id=${deviceId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ context_uri: contextUri })
+      });
+    let res = await attempt();
+    if (!(res.ok || res.status === 204 || res.status === 202)) {
+      log(`Play context failed (status ${res.status}) — retrying once`, 'warn');
+      await sleep(500);
+      res = await attempt();
+    }
+    const ok = res.ok || res.status === 204 || res.status === 202;
+    log(ok ? `Playing ${contextUri}` : `Play context failed after retry (status ${res.status})`, ok ? 'info' : 'error');
+    return ok;
+  }
+
+  // Phase 5: a discovery queue. A list of uris (no context) so next/previous walk it.
+  async function playUris(uris) {
+    await ensureActiveDevice();
+    if (!deviceId || !uris || !uris.length) return false;
+    freshPending = true;
+    const attempt = () =>
+      apiRequest(`https://api.spotify.com/v1/me/player/play?device_id=${deviceId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ uris: uris.slice(0, 50), position_ms: 0 })
+      });
+    let res = await attempt();
+    if (!(res.ok || res.status === 204 || res.status === 202)) {
+      log(`Play queue failed (status ${res.status}) — retrying once`, 'warn');
+      await sleep(500);
+      res = await attempt();
+    }
+    const ok = res.ok || res.status === 204 || res.status === 202;
+    log(ok ? `Playing a queue of ${uris.length} songs` : `Play queue failed after retry (status ${res.status})`, ok ? 'info' : 'error');
+    return ok;
+  }
+
+  // Phase 2: "restart" / "ye gaana dobara". SDK seek first (acts on this exact device).
+  async function restart() {
+    if (player) {
+      try {
+        await player.seek(0);
+        log('Restarted track via SDK');
+        return true;
+      } catch (err) {
+        log(`SDK seek() failed, falling back to Web API: ${err.message}`, 'warn');
+      }
+    }
+    await ensureActiveDevice();
+    if (!deviceId) return false;
+    const res = await apiRequest(`https://api.spotify.com/v1/me/player/seek?position_ms=0&device_id=${deviceId}`, {
+      method: 'PUT'
+    });
+    return res.ok || res.status === 204;
   }
 
   async function pause() {
@@ -343,6 +421,17 @@ const SpotifyController = (() => {
   }
 
   async function previousTrack() {
+    // Back across Iris's last play (Spotify's previous can't leave the new context).
+    // Used by the voice command, the dock button and the keyboard alike.
+    if (player && window.IrisContext) {
+      const now = await player.getCurrentState().then(IrisContext.trackFromState).catch(() => null);
+      const back = IrisContext.backTarget(history, freshUri, now && now.uri);
+      if (back) {
+        history = history.slice(0, -2); // the target is added again when it plays
+        log(`Back to the song before the last play: ${back.name || back.uri}`);
+        return playTrack(back.uri, back.albumUri);
+      }
+    }
     if (player) {
       try {
         await player.previousTrack();
@@ -398,6 +487,96 @@ const SpotifyController = (() => {
     return null;
   }
 
+  // ---- Phase 3: shuffle / repeat (the SDK has no methods for these) ----
+  // Web API scoped to this exact device with device_id, like the other fallbacks.
+  async function setShuffle(on) {
+    await ensureActiveDevice();
+    if (!deviceId) return false;
+    const res = await apiRequest(
+      `https://api.spotify.com/v1/me/player/shuffle?state=${on ? 'true' : 'false'}&device_id=${deviceId}`,
+      { method: 'PUT' }
+    );
+    const ok = res.ok || res.status === 204;
+    log(ok ? `Shuffle ${on ? 'on' : 'off'} requested` : `Shuffle failed (status ${res.status})`, ok ? 'info' : 'error');
+    return ok;
+  }
+
+  // mode: 'track' | 'context' | 'off'
+  async function setRepeat(mode) {
+    await ensureActiveDevice();
+    if (!deviceId) return false;
+    const res = await apiRequest(
+      `https://api.spotify.com/v1/me/player/repeat?state=${mode}&device_id=${deviceId}`,
+      { method: 'PUT' }
+    );
+    const ok = res.ok || res.status === 204;
+    log(ok ? `Repeat ${mode} requested` : `Repeat failed (status ${res.status})`, ok ? 'info' : 'error');
+    return ok;
+  }
+
+  // ---- Phase 3: verified control ----
+  // A 204 only means Spotify accepted the request. Read the SDK's own state afterwards
+  // and say "done" only when it matches; idempotent actions get one retry.
+  async function readState() {
+    if (!player) return null;
+    const [state, v] = await Promise.all([
+      player.getCurrentState ? player.getCurrentState().catch(() => null) : Promise.resolve(null),
+      player.getVolume().catch(() => null)
+    ]);
+    return { state: state || null, volume: typeof v === 'number' ? Math.round(v * 100) : null };
+  }
+
+  const ACTIONS = {
+    pause: { run: () => pause(), retry: true },
+    resume: { run: () => resume(), retry: true },
+    // Not retried: a late state update would turn one skip into two.
+    next: { run: () => nextTrack(), retry: false, timeoutMs: 3000 },
+    previous: { run: () => previousTrack(), retry: false, timeoutMs: 3000 },
+    restart: { run: () => restart(), retry: true },
+    volume: { run: (v) => setVolume(v), retry: true },
+    shuffle: { run: (on) => setShuffle(on), retry: true },
+    repeat: { run: (mode) => setRepeat(mode), retry: true }
+  };
+
+  // -> { ok: request accepted, verified: true | false | null (no player state to check) }
+  async function control(kind, arg) {
+    const a = ACTIONS[kind];
+    if (!a) throw new Error(`unknown control: ${kind}`);
+    const V = window.IrisVerify;
+    if (!V || !player) {
+      const ok = (await a.run(arg)) !== false;
+      log(`Unverified: ${kind} (no player state to check)`, 'warn');
+      return { ok, verified: null };
+    }
+    const before = await readState();
+    const check = V.expectation(kind, arg, before && before.state);
+    const attempt = async () => {
+      if ((await a.run(arg)) === false) return { ok: false, verified: false };
+      return { ok: true, verified: await V.waitFor(check, readState, { timeoutMs: a.timeoutMs || 2000 }) };
+    };
+    let r = await attempt();
+    if (!r.verified && a.retry) {
+      log(`Spotify hasn't confirmed ${kind} yet — retrying once`, 'warn');
+      r = await attempt();
+    }
+    log(r.verified ? `Verified: ${kind}` : `Unverified: ${kind} (Spotify state doesn't match)`, r.verified ? 'info' : 'warn');
+    return r;
+  }
+
+  // Phase 3: confirm a play request landed (play already retries the request itself).
+  async function verifyPlaying(kind, uri, beforeState) {
+    const V = window.IrisVerify;
+    if (!V || !player) return null;
+    const ok = await V.waitFor(V.expectation(kind, uri, beforeState), readState, { timeoutMs: 4000 });
+    log(ok ? `Verified: playing ${uri}` : `Unverified: ${uri} not playing yet`, ok ? 'info' : 'warn');
+    return ok;
+  }
+
+  async function currentState() {
+    const s = await readState();
+    return s ? s.state : null;
+  }
+
   function getDeviceId() {
     return deviceId;
   }
@@ -417,6 +596,9 @@ const SpotifyController = (() => {
   return {
     init,
     playTrack,
+    playContext,
+    playUris,
+    restart,
     pause,
     resume,
     nextTrack,
@@ -424,6 +606,11 @@ const SpotifyController = (() => {
     setVolume,
     getVolume,
     getDeviceId,
-    activate
+    activate,
+    setShuffle,
+    setRepeat,
+    control,
+    verifyPlaying,
+    currentState
   };
 })();
