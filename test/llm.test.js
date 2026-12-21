@@ -174,6 +174,30 @@ const geminiReply = (obj) => ({ data: { candidates: [{ content: { parts: [{ text
     report(r3.action !== 'reinterpret', `lyrics-only: a "command" answer to a lyric line is ignored (${who(r3)})`);
   }
 
+  {
+    // Real-account check 2026-12-21: NXP's cover is named after the line and has the words.
+    CATALOG.push(T('Hello Darkness My Old Friend', 'NXP'), T('The Sound of Silence - Acoustic Version', 'Simon & Garfunkel'));
+    const line = 'hello darkness my old friend';
+    LYR['hello darkness my old friend|nxp'] = line;
+    LYR['the sound of silence|simon and garfunkel'] = line;
+    const q = 'play the song that goes hello darkness my old friend';
+    const go = (answer) => resolveSong({ query: q, alternatives: [], implicit: false },
+      { search, lyrics, llm: { enabled: () => true, useFor: () => 'lyrics', lyricTimeoutMs: () => 9000, interpret: answer } });
+    const guess = async () => ({ kind: 'lyric', command: null, candidates: [{ title: 'The Sound of Silence', artist: 'Simon & Garfunkel' }] });
+    const a1 = await go(guess);
+    report(a1.action === 'play' && a1.track.artists[0] === 'Simon & Garfunkel', `the original beats a confirmed cover named after the line (${who(a1)})`);
+    const a2 = await go(async () => ({ kind: 'unknown', command: null, candidates: [], failed: '503' }));
+    report(a2.action === 'play' && a2.track.artists[0] === 'NXP', `LLM busy -> the confirmed title match still plays (${who(a2)})`);
+    const a3 = await go(async () => { throw new Error('boom'); });
+    report(a3.action === 'play' && a3.track.artists[0] === 'NXP', `LLM error -> same (${who(a3)})`);
+    delete LYR['the sound of silence|simon and garfunkel'];
+    const a4 = await go(guess);
+    report(a4.action === 'choose' && a4.options[0].artists[0] === 'Simon & Garfunkel' && a4.options.some((o) => o.artists[0] === 'NXP'),
+      `LLM's song has unknown lyrics -> asks, with both offered (${who(a4)})`);
+    const a5 = await go(async () => ({ kind: 'lyric', command: null, candidates: [{ title: 'Hello', artist: 'Adele' }] }));
+    report(a5.action === 'play' && a5.track.artists[0] === 'NXP', `LLM's guess lacks the words -> the confirmed match stays (${who(a5)})`);
+  }
+
   console.log(fails ? `\n${fails} LLM TEST(S) FAILED` : '\nALL LLM TESTS PASSED');
   process.exit(fails ? 1 : 0);
 })();

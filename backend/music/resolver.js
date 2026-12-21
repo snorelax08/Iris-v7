@@ -113,6 +113,7 @@ function message(result) {
 }
 
 const LYRIC_CHECKS = 6;
+const byArtist = (t, name) => t.artists.some((a) => normalize(a) === normalize(name));
 const songKey = (t) => normalize(t.name) + '|' + normalize(t.artists[0] || '');
 
 /**
@@ -142,7 +143,7 @@ async function lyricResult(req, ranked, deps, trace) {
     deps.lyrics.verify({ title: t.name, artist: t.artists[0] }, req.lyric)
       .catch((err) => { trace.errors.push(`lyrics "${t.name}": ${err.message}`); return undefined; })));
   if (checks.every((c) => c === undefined)) return null; // LRCLIB down: keep the title search
-  trace.lyrics = picks.map((t, i) => `${t.name} — ${t.artists[0]}: ${checks[i] === true ? 'has the words' : checks[i] === false ? 'not in lyrics' : 'no lyrics'}`);
+  trace.lyrics = picks.map((t, i) => `${t.name} — ${t.artists[0]}: ${checks[i] === true ? 'has the words' : checks[i] === false ? 'not in lyrics' : checks[i] === undefined ? 'check failed' : 'no lyrics'}`);
   const yes = picks.filter((t, i) => checks[i] === true);
   const unknown = picks.filter((t, i) => checks[i] == null);
   if (yes.length === 1) {
@@ -166,6 +167,12 @@ async function resolveSong(input, deps) {
 
   const req = parseSongRequest(input.query, { alternatives: input.alternatives, implicit: input.implicit });
   const lyricsOn = !!(deps.lyrics && deps.lyrics.enabled());
+  // Owner's choice 2026-12-21: by default only lyric lines go to the LLM (llm.useFor()).
+  const llmOn = llm && llm.enabled && llm.enabled() && (req.lyric || !llm.useFor || llm.useFor() === 'all');
+  // A lyric line always asks the LLM, alongside the title search so the waits don't add up.
+  const early = llmOn && req.lyric && llm.interpret
+    ? llm.interpret(input.query, llm.lyricTimeoutMs ? { timeout: llm.lyricTimeoutMs() } : undefined).catch(() => ({ kind: 'unknown', candidates: [] }))
+    : null;
   let { decision, ranked } = await searchAndRank(req, search, trace, lyricsOn);
   let source = 'heuristic';
 
@@ -190,12 +197,12 @@ async function resolveSong(input, deps) {
   }
 
   // LLM fallback only when heuristics didn't reach "play" (or it's clearly a lyric).
-  // Owner's choice 2026-12-21: by default only lyric lines go to the LLM (llm.useFor()).
-  const llmOn = llm && llm.enabled && llm.enabled() && (req.lyric || !llm.useFor || llm.useFor() === 'all');
-  const lyricPlayed = source === 'lyrics' && result.action === 'play';
-  if (llmOn && !lyricPlayed && (!result || result.action !== 'play' || req.lyric)) {
-    const opts = req.lyric && llm.lyricTimeoutMs ? { timeout: llm.lyricTimeoutMs() } : undefined;
-    const answer = llm.interpret ? await llm.interpret(input.query, opts) : { kind: 'song', candidates: await llm.extract(input.query) };
+  // Real-account check 2026-12-21: a cover named after the line ("Hello Darkness My Old
+  // Friend — NXP") has the words too, so a confirmed title match doesn't skip the LLM,
+  // which knows the original. If the LLM fails, the title match still plays.
+  if (llmOn && (!result || result.action !== 'play' || req.lyric)) {
+    const answer = early ? await early
+      : llm.interpret ? await llm.interpret(input.query) : { kind: 'song', candidates: await llm.extract(input.query) };
     trace.llm = answer;
     // LLM step: "skip this one and keep the playlist going" is not a song. The model's
     // short command is re-read by the rules parser; only an intent the rules know, and
@@ -223,12 +230,18 @@ async function resolveSong(input, deps) {
         continue;
       }
       trace.queries.push(...gTrace.queries.map((q) => ({ ...q, llm: true })));
-      if (r.decision.action === 'play' && (!result || result.action !== 'play' || req.lyric)) {
-        const t = formatTrack(r.decision.best);
+      // Versions of one song ("- Acoustic Version") tie and give "choose". For a lyric line,
+      // take the top one when it is by the artist the LLM named; its lyrics decide below.
+      const top = r.decision.best || (r.decision.options || [])[0];
+      const byGuess = !!(req.lyric && lyricsOn && top && g.artist && byArtist(formatTrack(top), g.artist));
+      if ((r.decision.action === 'play' || byGuess) && (!result || result.action !== 'play' || req.lyric)) {
+        const t = formatTrack(top);
         // A lyric line: the model's guess plays only if its real lyrics have the words.
         let ok = true;
         if (req.lyric && lyricsOn) {
-          const v = await deps.lyrics.verify({ title: t.name, artist: t.artists[0] }, req.lyric).catch(() => null);
+          let v = await deps.lyrics.verify({ title: t.name, artist: t.artists[0] }, req.lyric).catch(() => null);
+          // Spotify's title may carry a suffix LRCLIB doesn't know; try the plain song name.
+          if (v !== true && v !== false && byGuess) v = await deps.lyrics.verify({ title: g.title, artist: g.artist }, req.lyric).catch(() => null);
           (trace.lyrics = trace.lyrics || []).push(`LLM ${t.name} — ${t.artists[0]}: ${v === true ? 'has the words' : v === false ? 'not in lyrics' : 'no lyrics'}`);
           if (v === false) continue;
           ok = v === true;
@@ -237,7 +250,7 @@ async function resolveSong(input, deps) {
           result = {
             action: 'play',
             track: t,
-            alternatives: r.decision.alternatives.map(formatTrack),
+            alternatives: (r.decision.alternatives || r.decision.options || []).map(formatTrack).filter((o) => o.uri !== t.uri).slice(0, 2),
             confidence: r.decision.confidence
           };
           source = 'llm';
@@ -248,8 +261,12 @@ async function resolveSong(input, deps) {
       }
       llmOptions.push(...(r.decision.options || []).map(formatTrack));
     }
-    if ((!result || (result.action !== 'play' && result.action !== 'reinterpret')) && llmOptions.length) {
-      const prior = result && result.action === 'choose' ? result.options : decision.action === 'choose' && !req.lyric ? decision.options.map(formatTrack) : [];
+    // The LLM names a different song but its lyrics are unknown, while a title match is
+    // confirmed: can't tell the original from a cover, so ask.
+    const unsure = source === 'lyrics' && result.action === 'play' && llmOptions.length
+      && !llmOptions.some((o) => o.uri === result.track.uri);
+    if ((!result || unsure || (result.action !== 'play' && result.action !== 'reinterpret')) && llmOptions.length) {
+      const prior = unsure ? [result.track] : result && result.action === 'choose' ? result.options : decision.action === 'choose' && !req.lyric ? decision.options.map(formatTrack) : [];
       const options = dedupeOptions([...llmOptions, ...prior]);
       result = { action: 'choose', options, confidence: options[0].score };
       source = 'llm';

@@ -11,6 +11,8 @@ No new dependencies. Off unless `IRIS_LLM_PROVIDER` and a key are set (Gemini fr
 - Bake-off on SEBAS (2026-12-21, gemini-3.5-flash-lite): lyric rows 16/17 right first guess (target was 80% in the top 3); missed commands 4/9 fixed but 1 real song turned into a command, median 5 s. Owner's decision: lyric lines only. New `IRIS_LLM_FOR` (default `lyrics`; `all` opts in to commands) and `IRIS_LLM_LYRIC_TIMEOUT_MS` (default 9000).
 - Hinglish lyric requests: "woh konsa gaana tha <words>" (also kaunsa / kaun sa, song, "woh gaana konsa tha", "... karke tha") is read as "the song that goes ...". "ye konsa gaana hai", "... jo abhi baj raha tha" and "... arijit ka" are not.
 - Bake-off rows checked: the one song turned into a command is IRIS-026 "Shayad Arijit ka gaana chala" (the song "Shayad", read as "maybe"). The scorer also counted "Safar" as "Safarnama" (IRIS-160) and "Dil Ibadat" as a miss for "Dil Ibaadat" (IRIS-154); titles are now compared by whole words.
+- Real-account fix (2026-12-21): "hello darkness my old friend" played NXP's cover, because a title match whose lyrics have the words skipped the LLM. A lyric line now always asks the LLM, in parallel with the title search, and its song wins if its lyrics have the words. If its lyrics are unknown Iris asks; if the LLM fails or is wrong, the title match plays as before.
+- Debug log: says when Chrome's final text is shorter than what it heard while you spoke, and "check failed" (LRCLIB error) is no longer shown as "no lyrics".
 - `test/llm.test.js` (offline, mocked provider). `npm run eval:llm`: bake-off on the dataset with a real key (fixed misses, real songs wrongly turned into commands, lyric top 1/top 3, latency).
 
 ## Unreleased — AI integration, Phase 6 (find a song by its lyrics)

@@ -489,11 +489,12 @@ const VoiceControl = (() => {
     const cmd = (r && r.command) || '';
 
     if (!pending || pending.idx !== idx) {
-      pending = { idx, text, cmd };
+      pending = { idx, text, cmd, longest: text };
       clearTimeout(capTimer);
       capTimer = null;
     } else {
       pending.text = text;
+      if (tokens(text).length > tokens(pending.longest).length) pending.longest = text;
       pending.cmd = cmd;
     }
     armWindow(SETTLE_MS + 1500); // a long command must not time out while it is being spoken
@@ -513,6 +514,11 @@ const VoiceControl = (() => {
     let lastInterimCmd = '';
     if (pending && pending.idx === idx) {
       lastInterimCmd = pending.cmd;
+      // Real-account check 2026-12-21: "woh konsa gaana tha tum paas aaye" arrived as "tum
+      // paas aaye". Log only: shows whether Chrome dropped words it had already heard.
+      if (tokens(pending.longest).length >= tokens(transcripts[0]).length + 2) {
+        dlog(`Chrome's final text is shorter than what it heard while you spoke: "${pending.longest}"`, 'warn');
+      }
       pending = null;
       clearTimeout(settleTimer);
       clearTimeout(capTimer);
