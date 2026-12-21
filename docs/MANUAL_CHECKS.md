@@ -123,7 +123,7 @@ Limit, on purpose: Iris can only find songs whose **title** is close to the line
 ## LLM step: bake-off (your machine, your Gemini key)
 
 1. In `.env`: `IRIS_LLM_PROVIDER=gemini` and `GEMINI_API_KEY=...` (free key from Google AI Studio). Don't paste the key anywhere else.
-2. `npm run eval:llm` (about 7 minutes: it waits 4.5 s between calls to stay inside the free tier). Optional: `npm run eval:llm -- --model gemini-2.5-flash` to compare.
+2. `npm run eval:llm` (about 7 minutes: it waits 4.5 s between calls to stay inside the free tier). Optional: `npm run eval:llm -- --model gemini-3.1-flash-lite` to compare.
 3. Paste the "Summary" block back. It has no key or account data.
 
 Pass to switch it on: "real songs turned into commands" is 0, lyric top 3 >= 80%, and the speed is acceptable for a voice command. Control commands the rules already understand never reach the LLM.

@@ -339,7 +339,7 @@ Optional LLM fallback (off by default; only asked when the rules and song search
 ```env
 IRIS_LLM_PROVIDER=gemini          # none (default) | gemini | anthropic
 GEMINI_API_KEY=your_key           # free key from Google AI Studio; never commit it
-IRIS_LLM_MODEL=gemini-2.5-flash-lite
+IRIS_LLM_MODEL=gemini-3.5-flash-lite
 IRIS_LLM_TIMEOUT_MS=2500
 IRIS_LLM_DAILY_MAX=200            # calls per day, keeps it inside the free tier
 ```

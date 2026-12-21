@@ -40,6 +40,7 @@ const SYSTEM = [
   'If unsure or you do not recognise a real song, use kind "unknown" with empty candidates. Never invent songs.'
 ].join(' ');
 
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const KINDS = new Set(['command', 'song', 'lyric', 'unknown']);
 const EMPTY = Object.freeze({ kind: 'unknown', command: null, candidates: [] });
 
@@ -66,11 +67,14 @@ const timeoutMs = () => parseInt(env('IRIS_LLM_TIMEOUT_MS', env('AKON_LLM_TIMEOU
 // ---------------------------------------------------------------- providers (text in, text out)
 
 async function geminiCall(text, post) {
-  const model = env('IRIS_LLM_MODEL', 'gemini-2.5-flash-lite');
+  // SEBAS check 2026-12-21: 2.5 models are "no longer available to new users" (404).
+  // Google's current Flash-Lite is gemini-3.5-flash-lite; IRIS_LLM_MODEL overrides it.
+  const model = env('IRIS_LLM_MODEL', DEFAULT_GEMINI_MODEL);
   const generationConfig = { temperature: 0, maxOutputTokens: 256, responseMimeType: 'application/json' };
-  // Thinking adds seconds; a voice command can't wait. 2.5 models take a budget, 3.x a level.
+  // Thinking adds seconds; a voice command can't wait. Flash-Lite already defaults to
+  // "minimal"; other 3.x models get "low"; older 2.5 models take a budget of 0.
   if (/^gemini-2\.5/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
-  else if (/^gemini-3/.test(model)) generationConfig.thinkingConfig = { thinkingLevel: 'low' };
+  else if (/^gemini-3/.test(model) && !/flash-lite/.test(model)) generationConfig.thinkingConfig = { thinkingLevel: 'low' };
   const res = await post(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
     {
@@ -174,4 +178,4 @@ async function llmExtract(utterance, deps) {
 
 function _reset() { cache.clear(); used = 0; day = ''; }
 
-module.exports = { interpret, llmExtract, enabled, providerName, sanitize, _reset };
+module.exports = { interpret, llmExtract, enabled, providerName, sanitize, _reset, DEFAULT_GEMINI_MODEL };

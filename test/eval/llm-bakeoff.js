@@ -3,7 +3,7 @@
  * LLM bake-off: does the optional LLM help, and does it break anything?
  *
  *   npm run eval:llm                          (uses IRIS_LLM_PROVIDER / GEMINI_API_KEY from .env)
- *   npm run eval:llm -- --model gemini-2.5-flash
+ *   npm run eval:llm -- --model gemini-3.1-flash-lite
  *
  * Needs a real key and internet (Gemini + LRCLIB), so it runs on your machine, not in CI.
  * No Spotify calls. Prints numbers only; writes evaluation/llm-bakeoff-<model>.json
@@ -36,7 +36,7 @@ if (!llm.enabled()) {
   console.log('LLM is off: set IRIS_LLM_PROVIDER=gemini and GEMINI_API_KEY in .env first.');
   process.exit(1);
 }
-const MODEL = process.env.IRIS_LLM_MODEL || (llm.providerName() === 'gemini' ? 'gemini-2.5-flash-lite' : 'default');
+const MODEL = process.env.IRIS_LLM_MODEL || (llm.providerName() === 'gemini' ? llm.DEFAULT_GEMINI_MODEL : 'default');
 const DELAY = parseInt(process.env.IRIS_BAKEOFF_DELAY_MS || '4500', 10); // stay under free-tier per-minute limits
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -52,6 +52,7 @@ const sameTitle = (a, b) => { const x = normalize(a); const y = normalize(b); re
   const ping = await llm.interpret('bhai agla gaana laga do yaar please');
   if (ping.kind === 'unknown') {
     console.log('The first test call failed (see the [Iris:llm] line above: key, model name or rate limit). Stopping.');
+    console.log('A 404 about the model means Google retired it: try another with  npm run eval:llm -- --model gemini-3.1-flash-lite');
     process.exit(1);
   }
 

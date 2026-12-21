@@ -36,18 +36,21 @@ const geminiReply = (obj) => ({ data: { candidates: [{ content: { parts: [{ text
   const post = async (url, body, cfg) => { seen = { url, body, cfg }; return geminiReply({ kind: 'command', command: 'next', candidates: [] }); };
   const a = await llm.interpret('skip this one and keep the playlist going', { post });
   report(a.kind === 'command' && a.command === 'next', `answer parsed (${JSON.stringify(a)})`);
-  report(/\/v1beta\/models\/gemini-2\.5-flash-lite:generateContent$/.test(seen.url), `default model gemini-2.5-flash-lite (${seen.url})`);
+  report(/\/v1beta\/models\/gemini-3\.5-flash-lite:generateContent$/.test(seen.url), `default model gemini-3.5-flash-lite (${seen.url})`);
   report(seen.cfg.headers['x-goog-api-key'] === FAKE_KEY && !seen.url.includes(FAKE_KEY), 'key goes in the header, never the URL');
   report(seen.body.contents[0].parts[0].text === 'skip this one and keep the playlist going' && JSON.stringify(seen.body).length < 4000,
     'only the spoken text is sent (plus the fixed instructions)');
-  report(seen.body.generationConfig.thinkingConfig.thinkingBudget === 0, 'thinking off for 2.5 models (speed)');
+  report(!seen.body.generationConfig.thinkingConfig, 'Flash-Lite keeps its own "minimal" thinking (no thinking setting sent)');
   seen = null;
   await llm.interpret('Skip this one and keep the playlist going', { post });
   report(seen === null, 'same request again -> cached, no second call');
 
-  setEnv({ IRIS_LLM_PROVIDER: 'gemini', GEMINI_API_KEY: FAKE_KEY, IRIS_LLM_MODEL: 'gemini-3.1-flash-lite' });
+  setEnv({ IRIS_LLM_PROVIDER: 'gemini', GEMINI_API_KEY: FAKE_KEY, IRIS_LLM_MODEL: 'gemini-3.6-flash' });
   await llm.interpret('x y', { post });
-  report(seen.body.generationConfig.thinkingConfig.thinkingLevel === 'low', 'gemini-3 models get thinkingLevel low');
+  report(/gemini-3\.6-flash:/.test(seen.url) && seen.body.generationConfig.thinkingConfig.thinkingLevel === 'low', 'IRIS_LLM_MODEL overrides; non-Lite 3.x models get thinkingLevel low');
+  setEnv({ IRIS_LLM_PROVIDER: 'gemini', GEMINI_API_KEY: FAKE_KEY, IRIS_LLM_MODEL: 'gemini-2.5-flash' });
+  await llm.interpret('x y z', { post });
+  report(seen.body.generationConfig.thinkingConfig.thinkingBudget === 0, '2.5 models (if your key still has them) get thinking budget 0');
 
   // ---------------------------------------------------------------- never throws, never leaks
   setEnv({ IRIS_LLM_PROVIDER: 'gemini', GEMINI_API_KEY: FAKE_KEY });
