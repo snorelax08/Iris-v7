@@ -49,7 +49,8 @@ const ask = (q) => llm.interpret(q, CALL);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const rows = parseCsv(fs.readFileSync(path.join(__dirname, '..', '..', 'evaluation', 'iris_queries.csv'), 'utf8').replace(/^\uFEFF/, ''));
-const sameTitle = (a, b) => { const x = normalize(a); const y = normalize(b); return !!x && !!y && (x === y || x.includes(y) || y.includes(x)); };
+// Whole words only: "Safar" was counted as "Safarnama" in the 2026-12-21 run.
+const sameTitle = (a, b) => { const x = ` ${normalize(a)} `; const y = ` ${normalize(b)} `; return !!x.trim() && !!y.trim() && (x.includes(y) || y.includes(x)); };
 
 (async () => {
   console.log(`LLM bake-off: provider ${llm.providerName()}, model ${MODEL}, ${DELAY} ms between calls\n`);

@@ -233,6 +233,29 @@
     '\\bjo .+ bolta hai\\b'
   ].join('|'));
 
+  // Owner's request 2026-12-21: "woh konsa gaana tha <words>", the Hinglish "the song that
+  // goes ...". Returns the remembered words, or null. Not lyrics: asking about what is
+  // playing ("ye konsa gaana hai", "jo abhi baj raha tha") and "arijit ka" / "aashiqui 2 ka".
+  const WHICH_HI = '(?:kon|kaun|kaon) ?s[aei]';
+  const SONG_HI = '(?:gaana|gana|geet|song|track)';
+  const LYRIC_QUESTION = new RegExp('^(?:(?:iris|bhai|yaar|arre|arey|are|acha|accha) )*(?:' +
+    '(?:(?:woh|wo|voh|vo|vah|wah) )?' + WHICH_HI + ' ' + SONG_HI + '|' +
+    '(?:woh|wo|voh|vo|vah|wah) ' + SONG_HI + ' ' + WHICH_HI + ') (?:tha|thi|hai) (.+)$');
+  function lyricQuestion(t) {
+    const m = String(t || '').match(LYRIC_QUESTION);
+    if (!m) return null;
+    const words = m[1]
+      .replace(/^(?:(?:yaar|bhai|na|woh|wo) )+/, '')
+      .replace(/^(?:jisme|jismein|jis mein|jo) /, '')
+      .replace(/ (?:karke|kar ke)(?: (?:tha|thi|hai|kuch))?$/, '')
+      .replace(/ (?:wala|wali|vala|vali)(?: (?:gaana|gana|song))?$/, '')
+      .trim();
+    const n = words.split(' ').length;
+    if (n < 2 || /^abhi\b|\b(?:chal|baj) (?:raha|rahi)\b/.test(words)) return null;
+    if (n <= 4 && / (?:ka|ki|ke)$/.test(words)) return null;
+    return words;
+  }
+
   // "play X on" ("put something romantic on") — verb sandwich.
   const PUT_ON = /^(?:put|throw|stick)\s+(.+?)\s+on$/;
 
@@ -671,7 +694,7 @@
     }
 
     // 3b. Lyric fragments, before any verb or preference reading.
-    if (LYRIC_CUE.test(t)) {
+    if (LYRIC_CUE.test(t) || lyricQuestion(t)) {
       return out({
         type: 'play_song',
         intent: 'IDENTIFY_BY_LYRICS',
@@ -1194,6 +1217,7 @@
     extractIntent: extractIntent,
     normalizeCommand: function (s) { return stripPoliteness(norm(s)); },
     parsePreferences: parsePreferences,
+    lyricQuestion: lyricQuestion,
     LEXICON: LEXICON,
     // Exposed for tests and for the backend assistant.
     _internal: { isDiscovery: isDiscovery, TERM_INDEX: TERM_INDEX }

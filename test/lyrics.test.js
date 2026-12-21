@@ -10,6 +10,7 @@ const { parseCsv } = require('./eval/csv');
 const L = require('../backend/music/lyrics');
 const { resolveSong } = require('../backend/music/resolver');
 const { normalize } = require('../backend/music/text');
+const { extractIntent } = require('../shared/intent');
 
 let fails = 0;
 const report = (ok, msg) => { if (!ok) fails++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${msg}`); };
@@ -35,6 +36,27 @@ for (const r of rows) {
 report(L.extractLyric(rows.find((r) => r.id === 'IRIS-216').query).from === 'aashiqui 2', 'IRIS-216 keeps the film clue "aashiqui 2"');
 for (const t of ['play stand by me', 'play hello by adele', 'tum hi ho play karo', 'play the one that goes']) {
   report(L.extractLyric(t) === null, `"${t}" is not a lyric request`);
+}
+
+// Owner's request 2026-12-21: "woh konsa gaana tha ..." = "the song that goes ...".
+for (const [t, want] of [
+  ['woh konsa gaana tha tum paas aaye', 'tum paas aaye'],
+  ['Iris, woh kaunsa gaana tha jisme tum paas aaye aata hai', 'tum paas aaye'],
+  ['wo kaun sa gana tha jo tum hi ho karke tha', 'tum hi ho'],
+  ['woh konsa song tha hello darkness my old friend', 'hello darkness my old friend'],
+  ['bhai woh konsa gaana tha yaar channa mereya mereya', 'channa mereya mereya'],
+  ['konsa gaana hai woh tum hi ho wala', 'tum hi ho'],
+  ['woh gaana konsa tha tum paas aaye', 'tum paas aaye'],
+  ['woh konsi song thi is this the real life', 'is this the real life'],
+  ['woh konsa gaana tha dheere dheere se meri zindagi mein aana', 'dheere dheere se meri zindagi mein aana']
+]) {
+  const got = (L.extractLyric(t) || {}).lyric;
+  const intent = extractIntent(t).intent;
+  report(got === want && intent === 'IDENTIFY_BY_LYRICS', `"${t}" -> ${intent}, words "${got}"`);
+}
+for (const t of ['ye konsa gaana hai', 'yeh kaunsa gaana chal raha hai', 'woh konsa gaana tha', 'woh konsa gaana tha jo abhi baj raha tha',
+  'woh konsa gaana tha arijit ka', 'woh konsa gaana tha aashiqui 2 ka']) {
+  report(L.extractLyric(t) === null && extractIntent(t).intent !== 'IDENTIFY_BY_LYRICS', `"${t}" is not a lyric request`);
 }
 
 // ---------------------------------------------------------------- 2. matching words in lyrics

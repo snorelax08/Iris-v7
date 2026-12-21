@@ -11,6 +11,7 @@
  */
 const axios = require('axios');
 const { normalize } = require('./text');
+const { lyricQuestion } = require('../../shared/intent');
 
 const LRCLIB_URL = 'https://lrclib.net/api/search';
 const TIMEOUT_MS = parseInt(process.env.IRIS_LYRICS_TIMEOUT_MS || '3500', 10);
@@ -64,8 +65,8 @@ function trimTail(s) {
 function extractLyric(text) {
   let t = normalize(text);
   const m = t.match(CUE);
-  if (!m) return null;
-  let span = m[1];
+  let span = m ? m[1] : lyricQuestion(t); // "woh konsa gaana tha ..." has no English-style cue
+  if (!span) return null;
   let from = null;
   let artist = null;
   let c;

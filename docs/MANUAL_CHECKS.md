@@ -141,4 +141,5 @@ Bake-off result 2026-12-21 (gemini-3.5-flash-lite): lyrics 16/17 right first gue
 | 3 | "Iris, find the song that says I came in like a wrecking ball" | Wrecking Ball, Miley Cyrus |
 | 4 | "Iris, woh gaana jisme channa mereya mereya aata hai" | Channa Mereya |
 | 5 | "Iris, play Kesariya" | Plays as before, no wait |
-| 6 | "Iris, skip this one and keep the playlist going" | Same as before this step (LLM not asked for commands) |
+| 6 | "Iris, woh konsa gaana tha tum paas aaye" | Kuch Kuch Hota Hai, played or offered as an option |
+| 7 | "Iris, skip this one and keep the playlist going" | Same as before this step (LLM not asked for commands) |
