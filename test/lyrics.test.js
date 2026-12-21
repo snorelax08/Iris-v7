@@ -60,7 +60,11 @@ report(!L.lyricsContain('', 'tum hi ho'), 'no lyrics -> no match');
   const CATALOG = [
     T('Hello', 'Adele', 90, '25'), T('Hello Darkness', 'Lookalike Band', 50),
     T('Stand by Me', 'Ben E. King', 85), T('Tum Hi Ho', 'Arijit Singh', 88, 'Aashiqui 2'),
-    T('Let It Be', 'The Beatles', 88), T('Dil Chahta Hai', 'Shankar Mahadevan', 80)
+    T('Let It Be', 'The Beatles', 88), T('Dil Chahta Hai', 'Shankar Mahadevan', 80),
+    // Real-account check 2026-12-21: covers named after the hook outrank the real song.
+    T('I Came in Like a Wrecking Ball', 'Mflex Sounds', 40), T('Wrecking Ball', 'Miley Cyrus', 90),
+    T('Is This Real Life', 'Samoss', 30),
+    T('We Found Love', 'Rihanna', 90), T('We Found Love', 'In A Hopeless Place', 10)
   ];
   // What LRCLIB "knows": title|artist -> lyrics. Missing = not in LRCLIB.
   const LYR = {
@@ -68,7 +72,10 @@ report(!L.lyricsContain('', 'tum hi ho'), 'no lyrics -> no match');
     'hello darkness|lookalike band': 'hello darkness hello light',
     'stand by me|ben e king': 'when the night has come ... stand by me, oh stand by me',
     'tum hi ho|arijit singh': 'hum tere bin ab reh nahi sakte ... tum hi ho',
-    'let it be|the beatles': 'speaking words of wisdom, let it be'
+    'let it be|the beatles': 'speaking words of wisdom, let it be',
+    'wrecking ball|miley cyrus': 'i came in like a wrecking ball, i never hit so hard in love',
+    'we found love|rihanna': 'we found love in a hopeless place',
+    'we found love|in a hopeless place': 'we found love in a hopeless place'
   };
   const words = (s) => normalize(s).split(' ').filter(Boolean);
   async function search(q) {
@@ -101,7 +108,23 @@ report(!L.lyricsContain('', 'tum hi ho'), 'no lyrics -> no match');
   }
   {
     const r = await run('us gaane ka naam kya hai jo dil chahta hai bolta hai');
-    report(r.action === 'play' && r.track.name === 'Dil Chahta Hai', `not in LRCLIB, but the title is the line -> still plays (${who(r)})`);
+    report(r.action === 'choose' && r.options[0].name === 'Dil Chahta Hai', `lyrics unknown to LRCLIB -> offered, not played (${who(r)})`);
+  }
+  {
+    const r = await run('find the song that says i came in like a wrecking ball');
+    report(r.action === 'play' && r.track.artists[0] === 'Miley Cyrus', `a hook-named cover with no lyrics doesn't play; the real song further down does (${who(r)})`);
+  }
+  {
+    const r = await run('which song has the line is this real life');
+    report(r.action !== 'play', `only an unchecked look-alike -> nothing plays (${who(r)})`);
+  }
+  {
+    const r = await run('play the song with the line we found love in a hopeless place');
+    report(r.action === 'choose' && r.options.some((o) => o.artists[0] === 'Rihanna'), `the song and a cover both have the words -> asks, with Rihanna offered (${who(r)})`);
+  }
+  {
+    const r = await run('that old song with stand by me plate');
+    report(r.action === 'play' && r.track.artists[0] === 'Ben E. King', `"play it" heard as "plate" is dropped from the line (${who(r)})`);
   }
   {
     const r = await run('play the song that goes hello darkness my old friend', { enabled: () => true, verify: async () => { throw new Error('timeout'); } });

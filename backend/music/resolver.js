@@ -31,7 +31,7 @@ function formatTrack(entry) {
 const label = (e) => `${e.track.name} — ${(e.track.artists || []).map((a) => a.name).join(', ')}`;
 
 /** Runs queries in parallel batches until the gate says "play". */
-async function searchAndRank(req, search, trace) {
+async function searchAndRank(req, search, trace, lyricsOn) {
   const queries = buildSearchQueries(req);
   const pool = new Map(); // track id/uri -> { track, position }
   const dropped = [];
@@ -65,7 +65,9 @@ async function searchAndRank(req, search, trace) {
     dropped.splice(0, dropped.length, ...d);
     ranked = scoreTracks(req, [...pool.values()].filter((p) => keptIds.has(p.track.id || p.track.uri)));
     decision = pickBestTrack(ranked, req);
-    if (decision.action === 'play') break; // confident: don't spend more round trips
+    // Confident: don't spend more round trips. Except for a lyric line (Phase 6): a cover
+    // named after the hook wins the first batch, and the real song may only come later.
+    if (decision.action === 'play' && !(req.lyric && lyricsOn)) break;
   }
 
   // Every Spotify call failed (logged out, network, rate limit): that's an error,
@@ -108,41 +110,43 @@ function message(result) {
   return "I couldn't find that song. Try saying the title and the artist.";
 }
 
-// A title "is the line" when at least half the remembered words are the title's words.
-function titleIsLine(name, line) {
-  const title = normalize(name).replace(/\s*\b(?:feat|ft|from)\b.*$/, '');
-  if (!title || !normalize(line).includes(title)) return false;
-  return title.split(' ').length * 2 >= normalize(line).split(' ').length;
-}
+const LYRIC_CHECKS = 6;
+const songKey = (t) => normalize(t.name) + '|' + normalize(t.artists[0] || '');
 
 /**
- * Phase 6. The title search's picks for a lyric line, each checked against its real
- * lyrics. -> a new play/choose/not_found result, or null to leave things as they were
- * (lyrics service unreachable). Rules:
- *   - words found in a song's lyrics: that song may play (several such: ask);
- *   - words NOT in its lyrics: never played or offered;
- *   - song not in LRCLIB: kept only if its title is the line itself, else offered.
+ * Phase 6. The song search's top results for a lyric line, each checked against its real
+ * lyrics (LRCLIB). -> a play/choose/not_found result, or null to leave things as they
+ * were (lyrics service unreachable). Real-account check 2026-12-21: covers named after
+ * the hook ("I Came in Like a Wrecking Ball — Mflex Sounds") rank above the real song and
+ * often have no lyrics in LRCLIB, so:
+ *   - exactly one song has the words: it plays;
+ *   - several have the words (the song and its covers): ask, top 3;
+ *   - none confirmed: songs with unknown lyrics are only OFFERED, never played;
+ *   - every result lacks the words: "couldn't find a song with those words".
  */
-async function lyricResult(req, heuristic, decision, deps, trace) {
-  const picks = heuristic ? [heuristic.track, ...heuristic.alternatives]
-    : decision.action === 'choose' ? decision.options.map(formatTrack) : [];
+async function lyricResult(req, ranked, deps, trace) {
+  const picks = [];
+  const seen = new Set();
+  for (const e of ranked) {
+    const t = formatTrack(e);
+    if (seen.has(t.uri) || seen.has(songKey(t))) continue;
+    seen.add(t.uri);
+    seen.add(songKey(t));
+    picks.push(t);
+    if (picks.length >= LYRIC_CHECKS) break;
+  }
   if (!picks.length) return null;
-  const checks = await Promise.all(picks.slice(0, 3).map((t) =>
+  const checks = await Promise.all(picks.map((t) =>
     deps.lyrics.verify({ title: t.name, artist: t.artists[0] }, req.lyric)
       .catch((err) => { trace.errors.push(`lyrics "${t.name}": ${err.message}`); return undefined; })));
   if (checks.every((c) => c === undefined)) return null; // LRCLIB down: keep the title search
-  trace.lyrics = picks.slice(0, 3).map((t, i) => `${t.name} — ${t.artists[0]}: ${checks[i] === true ? 'has the words' : checks[i] === false ? 'not in lyrics' : 'no lyrics'}`);
+  trace.lyrics = picks.map((t, i) => `${t.name} — ${t.artists[0]}: ${checks[i] === true ? 'has the words' : checks[i] === false ? 'not in lyrics' : 'no lyrics'}`);
   const yes = picks.filter((t, i) => checks[i] === true);
   const unknown = picks.filter((t, i) => checks[i] == null);
-  const first = picks[0];
-  if (yes.length === 1 || (yes.length && yes[0] === first && heuristic)) {
-    const pick = yes[0];
-    return { action: 'play', track: pick, alternatives: picks.filter((t) => t !== pick && checks[picks.indexOf(t)] !== false).slice(0, 2), confidence: pick.score };
+  if (yes.length === 1) {
+    return { action: 'play', track: yes[0], alternatives: unknown.slice(0, 2), confidence: yes[0].score };
   }
   if (yes.length > 1) return { action: 'choose', options: yes.slice(0, 3), confidence: yes[0].score };
-  if (heuristic && unknown[0] === first && titleIsLine(first.name, req.lyric)) {
-    return Object.assign({}, heuristic, { alternatives: unknown.slice(1, 3) });
-  }
   if (unknown.length) return { action: 'choose', options: unknown.slice(0, 3), confidence: unknown[0].score };
   return { action: 'not_found', options: [], confidence: 0, reason: 'lyric_not_found' };
 }
@@ -159,7 +163,8 @@ async function resolveSong(input, deps) {
   const trace = { queries: [], errors: [] };
 
   const req = parseSongRequest(input.query, { alternatives: input.alternatives, implicit: input.implicit });
-  let { decision } = await searchAndRank(req, search, trace);
+  const lyricsOn = !!(deps.lyrics && deps.lyrics.enabled());
+  let { decision, ranked } = await searchAndRank(req, search, trace, lyricsOn);
   let source = 'heuristic';
 
   let result;
@@ -174,8 +179,8 @@ async function resolveSong(input, deps) {
 
   // Phase 6: the title search's picks for a lyric line are checked against their real
   // lyrics (LRCLIB), so a look-alike title isn't played. IRIS_LYRICS=off skips this.
-  if (req.lyric && deps.lyrics && deps.lyrics.enabled()) {
-    const lyr = await lyricResult(req, result, decision, deps, trace);
+  if (req.lyric && lyricsOn) {
+    const lyr = await lyricResult(req, ranked, deps, trace);
     if (lyr) {
       result = lyr;
       source = 'lyrics';

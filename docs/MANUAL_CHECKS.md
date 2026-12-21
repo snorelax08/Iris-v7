@@ -104,7 +104,7 @@ The debug log shows `Discover "<label>" -> play, N songs (playlists: …; seeds:
 
 ## AI integration, Phase 6: lyrics (real mic + Premium)
 
-How it works now: the remembered words are pulled out of the sentence, the normal song search runs on them, and each of its top picks is checked against that song's real lyrics on LRCLIB (free, no key). A song is played only if its lyrics contain the words (or its title *is* the line). A look-alike title is never played. The debug log shows `Lyrics "<words>" -> <song>: has the words | not in lyrics | no lyrics`.
+How it works now: the remembered words are pulled out of the sentence, the normal song search runs on them, and each of its top picks is checked against that song's real lyrics on LRCLIB (free, no key). The top 6 results are checked. A song plays only if it is the one song whose lyrics contain the words. If its covers have the words too, Iris asks which one. A song LRCLIB has no lyrics for is offered as an option, never played. The debug log shows `Lyrics "<words>" -> <song>: has the words | not in lyrics | no lyrics`.
 
 Limit, on purpose: Iris can only find songs whose **title** is close to the line. A line that isn't in the title ("is this the real life" for Bohemian Rhapsody) needs a source that knows lyrics, which is the LLM step next. Those rows should say "I couldn't find a song with those words", never play something wrong.
 

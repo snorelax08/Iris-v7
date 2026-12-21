@@ -39,7 +39,9 @@ const CUE = new RegExp('\\b(?:' + [
 const TAIL = [
   /\s+(?:se )?(?:shuru|start) hota hai$/,
   /\s+(?:aata|aati|aate|bolta|bolti|kehta|kehti|gaata|gaati)(?: hai)?$/,
-  /\s+(?:play it|play that|play karo|play kar do|chalao|chala do|laga do|lagao|bajao|please)$/
+  /\s+(?:play it|play that|play karo|play kar do|chalao|chala do|laga do|lagao|bajao|please)$/,
+  // Real-account check 2026-12-21: Chrome wrote "...stand by me, play it" as "stand by me plate".
+  /\s+plate$/
 ];
 const LEAD = /^(?:something like|kuch|like|the line|line|lyrics?)\s+/;
 // Clues after the lyric: "I think it's from Aashiqui 2", "sung by Arijit".
