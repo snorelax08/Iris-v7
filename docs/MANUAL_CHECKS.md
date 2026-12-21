@@ -44,7 +44,7 @@ Sign out and back in once first: Phase 2 adds the `playlist-read-private` scope,
 | 9 | "Iris, play a song from this album" | The current track's album plays. |
 | 10 | "Iris, uska naya gaana chalao" | The current artist plays as the context. |
 | 11 | "Iris, woh movie wala gaana chalao" | Iris asks "Which song do you mean?" and nothing plays. |
-| 12 | "Iris, play more songs like this" | Iris says it can't find similar songs yet. Nothing plays and nothing is searched. |
+| 12 | "Iris, play more songs like this" | A queue of similar songs plays (Phase 5, see below). |
 | 13 | "Iris, play Stronger", then "Iris, nahi doosra nahi, teesra wala" | Option three plays. |
 | 14 | "Iris, shuffle on karo" | Shuffle turns on (Phase 3, see below). The log shows `SHUFFLE_ON`, not a song search. |
 
@@ -117,8 +117,8 @@ Limit, on purpose: Iris can only find songs whose **title** is close to the line
 | 5 | "Iris, that old song with stand by me, play it" | Stand by Me, Ben E. King |
 | 6 | "Iris, play the song with the line we found love in a hopeless place" | We Found Love, Rihanna |
 | 7 | "Iris, find the song that says I came in like a wrecking ball" | Wrecking Ball, Miley Cyrus |
-| 8 | "Iris, play the song that goes hello darkness my old friend" | Not Adele's "Hello". "Couldn't find" is fine until the LLM step |
-| 9 | "Iris, which song has the line is this the real life" | Nothing wrong plays. "Couldn't find" is fine until the LLM step |
+| 8 | "Iris, play the song that goes hello darkness my old friend" | Not Adele's "Hello". Without the LLM, "couldn't find" or a cover is possible |
+| 9 | "Iris, which song has the line is this the real life" | Nothing wrong plays. Without the LLM, "couldn't find" is fine |
 
 ## LLM step: bake-off (your machine, your Gemini key)
 
@@ -128,10 +128,8 @@ Limit, on purpose: Iris can only find songs whose **title** is close to the line
 
 Pass to switch it on: "real songs turned into commands" is 0, lyric top 3 >= 80%, and the speed is acceptable for a voice command. Control commands the rules already understand never reach the LLM.
 
-Then a spoken check with the server restarted:
+Then a spoken check with the server restarted (below).
 
-| # | Say | Expected |
-|---|---|---|
 Bake-off result 2026-12-21 (gemini-3.5-flash-lite): lyrics 16/17 right first guess; commands fixed 4/9 but turned 1 real song into a command, median 5 s. Decision: **lyric lines only** (`IRIS_LLM_FOR=lyrics`, the default). Expect a few seconds' wait on lyric requests.
 
 | # | Say | Expected |

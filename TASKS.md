@@ -10,14 +10,15 @@
 
 ### Next
 - [ ] Remaining held-out misses are compound utterances ("skip this one and keep the playlist going", "isko hatao aur koi doosra gaana lagao"): candidates for the LLM fallback
-- [ ] Combined local check of Phases 1–2 on a real Premium account (`docs/MANUAL_CHECKS.md`, AI integration section)
-- [x] Phase 3: verified playback + shuffle/repeat (code + tests; real-account matrix in docs/MANUAL_CHECKS.md still to run)
-- [x] Phase 4: conversational context + clarifying questions (code + tests; real-account checks in docs/MANUAL_CHECKS.md still to run)
-- [x] Phase 5: discovery without the Recommendations API (code + offline tests; real-account rating in docs/MANUAL_CHECKS.md still to run)
-- [x] Phase 6: lyrics, verified against LRCLIB (code + offline tests; real-account table in docs/MANUAL_CHECKS.md still to run). Finds title-like lines only; lines not in the title wait for the LLM step
+- [x] Combined check of Phases 1–2 on a real Premium account (2026-12-20)
+- [x] Phase 3: verified playback + shuffle/repeat (code + tests; real-account matrix passed 2026-12-20)
+- [x] Phase 4: conversational context + clarifying questions (code + tests; real-account checks passed 2026-12-20)
+- [x] Phase 5: discovery without the Recommendations API (code + offline tests; some requests tried for real)
+- [x] Phase 6: lyrics, verified against LRCLIB (code + offline tests; some lines tried for real). Without the LLM it finds title-like lines only
 - [x] LLM step: provider layer (Gemini free tier chosen 2026-12-21, off by default), reinterpretation of non-song requests, LLM lyric guesses checked by LRCLIB, `npm run eval:llm` bake-off (code + offline tests)
 - [x] Bake-off on SEBAS (2026-12-21): lyrics 16/17, commands not safe yet (1 song -> command, 5 s). Switched on for lyric lines only
-- [ ] Spoken check of the lyric rows with Gemini on (docs/MANUAL_CHECKS.md, LLM step)
+- [x] Lyric requests with Gemini on: owner reports the latest fix working (2026-12-21)
+- [ ] Fill in the Phase 5 rating sheet, and walk the rest of the lyric rows (docs/MANUAL_CHECKS.md)
 - [ ] Commands via LLM (`IRIS_LLM_FOR=all`): fix the song-turned-command case and the speed first, then re-run the bake-off
 - [ ] Dataset: IRIS-160 "safar khoobsurat hai" is labelled Safarnama, but LRCLIB's Safarnama lyrics don't contain that line; check the label
 - [ ] Seed list (`backend/music/discovery-seeds.json`) is hand-made: grow it from real use
