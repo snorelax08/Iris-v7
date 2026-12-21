@@ -342,6 +342,13 @@ AKON_LLM_MODEL=claude-haiku-4-5
 AKON_LLM_TIMEOUT_MS=2500
 ```
 
+Optional lyrics check (Phase 6, free, no key; on by default):
+
+```env
+IRIS_LYRICS=off            # skip the LRCLIB lyrics check
+IRIS_LYRICS_TIMEOUT_MS=3500
+```
+
 Optional Spotify search configuration:
 
 ```env

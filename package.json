@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node backend/server.js",
     "dev": "nodemon backend/server.js",
-    "test": "node test/matching.test.js && node test/contract.test.js && node test/voice.test.js && node test/duck.test.js && node test/collections.test.js && node test/verify.test.js && node test/context.test.js && node test/discovery.test.js",
+    "test": "node test/matching.test.js && node test/contract.test.js && node test/voice.test.js && node test/duck.test.js && node test/collections.test.js && node test/verify.test.js && node test/context.test.js && node test/discovery.test.js && node test/lyrics.test.js",
     "smoke": "node test/smoke/run.js",
     "eval": "node test/eval/run.js"
   },

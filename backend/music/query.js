@@ -11,6 +11,7 @@
  * over-eager strip can never hide an exact title the user actually said.
  */
 const { normalize, tokenize } = require('./text');
+const { extractLyric } = require('./lyrics');
 
 const LEADING = [
   /^(hey|hi|ok|okay|akon)\s+/,
@@ -95,7 +96,15 @@ function parseSongRequest(rawQuery, opts = {}) {
     source: opts.source || 'heuristic'
   };
 
-  for (const p of LYRIC_PATTERNS) {
+  // Phase 6: the stricter extractor first (it drops "aata hai", "play it" and pulls out
+  // "it's from Aashiqui 2"); the older patterns stay as a fallback.
+  const lyr = extractLyric(rawQuery);
+  if (lyr) {
+    req.lyric = lyr.lyric;
+    req.lyricFrom = lyr.from;
+    req.lyricArtist = lyr.artist;
+  }
+  for (const p of req.lyric ? [] : LYRIC_PATTERNS) {
     const m = cleaned.match(p);
     if (m && m[1] && m[1].split(' ').length >= 2) {
       req.lyric = m[1].trim();

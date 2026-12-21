@@ -14,7 +14,9 @@
 - [x] Phase 3: verified playback + shuffle/repeat (code + tests; real-account matrix in docs/MANUAL_CHECKS.md still to run)
 - [x] Phase 4: conversational context + clarifying questions (code + tests; real-account checks in docs/MANUAL_CHECKS.md still to run)
 - [x] Phase 5: discovery without the Recommendations API (code + offline tests; real-account rating in docs/MANUAL_CHECKS.md still to run)
-- [ ] Next: lyrics (Phase 6); LLM bake-off gate (compound sentences like "isko hatao aur koi doosra gaana lagao") needs a provider choice
+- [x] Phase 6: lyrics, verified against LRCLIB (code + offline tests; real-account table in docs/MANUAL_CHECKS.md still to run). Finds title-like lines only; lines not in the title wait for the LLM step
+- [ ] Next: LLM integration + bake-off (compound sentences, lyric lines not in the title); needs a provider choice (Ollama / Groq / Gemini free)
+- [ ] Dataset: IRIS-160 "safar khoobsurat hai" is labelled Safarnama, but LRCLIB's Safarnama lyrics don't contain that line; check the label
 - [ ] Seed list (`backend/music/discovery-seeds.json`) is hand-made: grow it from real use
 
 ### UI later (Atharwa, 2026-12-20; not now)

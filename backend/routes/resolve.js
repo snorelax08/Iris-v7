@@ -8,6 +8,7 @@ const { searchTracks, searchSpotify, getMyPlaylists, getPlaylistItems } = requir
 const { resolveCollection } = require('../music/collections');
 const discovery = require('../music/discovery');
 const llm = require('../music/llm');
+const lyrics = require('../music/lyrics');
 const { extractIntent } = require('../../shared/intent');
 
 const router = express.Router();
@@ -39,6 +40,11 @@ router.post('/resolve', async (req, res) => {
     llm: {
       enabled: llm.enabled,
       extract: llm.llmExtract
+    },
+    // Phase 6: picks for a lyric line are checked against LRCLIB (free, no key; IRIS_LYRICS=off disables).
+    lyrics: {
+      enabled: lyrics.enabled,
+      verify: (song, line) => lyrics.verifyLyric(song, line)
     }
   };
 

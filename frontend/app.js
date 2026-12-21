@@ -513,6 +513,10 @@ document.addEventListener('DOMContentLoaded', () => {
       `Resolve -> ${result.action} (${result.confidence}, ${result.source}, ${result.debug && result.debug.ms}ms) | ` +
       top.slice(0, 3).map((t) => `${t.track} = ${t.score}`).join(' | ')
     );
+    // Phase 6: show which picks LRCLIB confirmed have the words, so a miss can be traced.
+    if (result.debug && result.debug.lyric) {
+      dlog(`Lyrics "${result.debug.lyric}"${result.debug.lyricFrom ? ` (from ${result.debug.lyricFrom})` : ''} -> ${(result.debug.lyrics || []).join(' | ') || 'not checked'}`);
+    }
 
     if (result.action === 'play') {
       setPending([result.track, ...result.alternatives], 0);

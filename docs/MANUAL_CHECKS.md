@@ -102,5 +102,21 @@ The debug log shows `Discover "<label>" -> play, N songs (playlists: …; seeds:
 | 11 | "Iris, shaam ke liye relaxing ghazals chalao" | | | n/a |
 | 12 | "Iris, play sad happy songs" | Iris should ask "sad or happy?" and play nothing | | |
 
-Not covered yet: lyrics ("the song that goes 'tum hi ho'") still go through the plain song search until Phase 6.
+## AI integration, Phase 6: lyrics (real mic + Premium)
+
+How it works now: the remembered words are pulled out of the sentence, the normal song search runs on them, and each of its top picks is checked against that song's real lyrics on LRCLIB (free, no key). A song is played only if its lyrics contain the words (or its title *is* the line). A look-alike title is never played. The debug log shows `Lyrics "<words>" -> <song>: has the words | not in lyrics | no lyrics`.
+
+Limit, on purpose: Iris can only find songs whose **title** is close to the line. A line that isn't in the title ("is this the real life" for Bohemian Rhapsody) needs a source that knows lyrics, which is the LLM step next. Those rows should say "I couldn't find a song with those words", never play something wrong.
+
+| # | Say | Expected |
+|---|---|---|
+| 1 | "Iris, find the song that goes something like tum hi ho, I think it's from Aashiqui 2" | Tum Hi Ho, Arijit Singh |
+| 2 | "Iris, woh gaana jisme channa mereya mereya aata hai" | Channa Mereya |
+| 3 | "Iris, kaunsa gaana hai jisme tera hone laga hoon aata hai" | Tera Hone Laga Hoon |
+| 4 | "Iris, play the song whose chorus says don't stop believin" | Don't Stop Believin', Journey |
+| 5 | "Iris, that old song with stand by me, play it" | Stand by Me, Ben E. King |
+| 6 | "Iris, play the song with the line we found love in a hopeless place" | We Found Love, Rihanna |
+| 7 | "Iris, find the song that says I came in like a wrecking ball" | Wrecking Ball, Miley Cyrus |
+| 8 | "Iris, play the song that goes hello darkness my old friend" | Not Adele's "Hello". "Couldn't find" is fine until the LLM step |
+| 9 | "Iris, which song has the line is this the real life" | Nothing wrong plays. "Couldn't find" is fine until the LLM step |
 

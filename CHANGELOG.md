@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — AI integration, Phase 6 (find a song by its lyrics)
+
+No new dependencies, no keys, no new scopes. One new outside service: LRCLIB (free, no key; `IRIS_LYRICS=off` turns it off).
+
+- `backend/music/lyrics.js`: pulls the remembered words out of the sentence ("woh gaana jisme X aata hai", "whose chorus says X", "something like X, I think it's from Aashiqui 2") and drops request words around them. 15/15 dataset lyric rows with a lyric cue give the right words.
+- Spike (2026-12-21): LRCLIB's free-text search matches titles, not lyric text, and is full of covers named after the hook, so it is not used to find candidates. Its lyrics are used to CHECK candidates: the right song was confirmed for 13/14 dataset rows, and a wrong song was confirmed 0/14 times.
+- Resolver: for a lyric request, the song search's top picks are checked against their lyrics. One with the words plays; several ask; a look-alike title without the words is never played or offered; a song LRCLIB doesn't have is kept only if its title is the line. LRCLIB down = the old behaviour.
+- Limit: lines that aren't in the title (Bohemian Rhapsody, The Sound of Silence) can't be found yet; Iris says so instead of guessing. The LLM step will supply candidates, and they will go through the same lyric check.
+- `test/lyrics.test.js` (offline, mocked LRCLIB + Spotify). Real-account table in `docs/MANUAL_CHECKS.md`.
+
 ## Unreleased — AI integration, Phase 5 (discovery by mood, genre, language, activity)
 
 No new dependencies, no new scopes.

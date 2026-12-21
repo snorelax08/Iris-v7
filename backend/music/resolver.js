@@ -9,6 +9,7 @@
  */
 const { parseSongRequest, buildSearchQueries } = require('./query');
 const { filterTracks, scoreTracks, pickBestTrack } = require('./rank');
+const { normalize } = require('./text');
 
 const BATCH = 3;
 
@@ -98,14 +99,56 @@ function message(result) {
   if (result.action === 'choose') {
     return 'Did you mean: ' + result.options.map((o, i) => `${i + 1}) ${who(o)}`).join(', ') + '? Say "option one", "two" or "three".';
   }
+  if (result.reason === 'lyric_not_found') {
+    return "I couldn't find a song with those words. Try a longer line, or the title or artist.";
+  }
   if (result.reason === 'lyric_search_unavailable') {
     return "I can't search by lyrics yet. Tell me the song title or the artist.";
   }
   return "I couldn't find that song. Try saying the title and the artist.";
 }
 
+// A title "is the line" when at least half the remembered words are the title's words.
+function titleIsLine(name, line) {
+  const title = normalize(name).replace(/\s*\b(?:feat|ft|from)\b.*$/, '');
+  if (!title || !normalize(line).includes(title)) return false;
+  return title.split(' ').length * 2 >= normalize(line).split(' ').length;
+}
+
 /**
- * resolveSong({ query, alternatives, implicit }, { search, llm }) -> {
+ * Phase 6. The title search's picks for a lyric line, each checked against its real
+ * lyrics. -> a new play/choose/not_found result, or null to leave things as they were
+ * (lyrics service unreachable). Rules:
+ *   - words found in a song's lyrics: that song may play (several such: ask);
+ *   - words NOT in its lyrics: never played or offered;
+ *   - song not in LRCLIB: kept only if its title is the line itself, else offered.
+ */
+async function lyricResult(req, heuristic, decision, deps, trace) {
+  const picks = heuristic ? [heuristic.track, ...heuristic.alternatives]
+    : decision.action === 'choose' ? decision.options.map(formatTrack) : [];
+  if (!picks.length) return null;
+  const checks = await Promise.all(picks.slice(0, 3).map((t) =>
+    deps.lyrics.verify({ title: t.name, artist: t.artists[0] }, req.lyric)
+      .catch((err) => { trace.errors.push(`lyrics "${t.name}": ${err.message}`); return undefined; })));
+  if (checks.every((c) => c === undefined)) return null; // LRCLIB down: keep the title search
+  trace.lyrics = picks.slice(0, 3).map((t, i) => `${t.name} — ${t.artists[0]}: ${checks[i] === true ? 'has the words' : checks[i] === false ? 'not in lyrics' : 'no lyrics'}`);
+  const yes = picks.filter((t, i) => checks[i] === true);
+  const unknown = picks.filter((t, i) => checks[i] == null);
+  const first = picks[0];
+  if (yes.length === 1 || (yes.length && yes[0] === first && heuristic)) {
+    const pick = yes[0];
+    return { action: 'play', track: pick, alternatives: picks.filter((t) => t !== pick && checks[picks.indexOf(t)] !== false).slice(0, 2), confidence: pick.score };
+  }
+  if (yes.length > 1) return { action: 'choose', options: yes.slice(0, 3), confidence: yes[0].score };
+  if (heuristic && unknown[0] === first && titleIsLine(first.name, req.lyric)) {
+    return Object.assign({}, heuristic, { alternatives: unknown.slice(1, 3) });
+  }
+  if (unknown.length) return { action: 'choose', options: unknown.slice(0, 3), confidence: unknown[0].score };
+  return { action: 'not_found', options: [], confidence: 0, reason: 'lyric_not_found' };
+}
+
+/**
+ * resolveSong({ query, alternatives, implicit }, { search, llm, lyrics }) -> {
  *   action: 'play' | 'choose' | 'not_found',
  *   track?, alternatives?, options?, confidence, source, message, debug
  * }
@@ -129,9 +172,20 @@ async function resolveSong(input, deps) {
     };
   }
 
+  // Phase 6: the title search's picks for a lyric line are checked against their real
+  // lyrics (LRCLIB), so a look-alike title isn't played. IRIS_LYRICS=off skips this.
+  if (req.lyric && deps.lyrics && deps.lyrics.enabled()) {
+    const lyr = await lyricResult(req, result, decision, deps, trace);
+    if (lyr) {
+      result = lyr;
+      source = 'lyrics';
+    }
+  }
+
   // LLM fallback only when heuristics didn't reach "play" (or it's clearly a lyric).
   const llmOn = llm && llm.enabled && llm.enabled();
-  if (llmOn && (!result || req.lyric)) {
+  const lyricPlayed = source === 'lyrics' && result.action === 'play';
+  if (llmOn && !lyricPlayed && (!result || result.action !== 'play' || req.lyric)) {
     const guesses = await llm.extract(input.query);
     trace.llm = guesses;
     const llmOptions = [];
@@ -161,7 +215,7 @@ async function resolveSong(input, deps) {
       }
       llmOptions.push(...(r.decision.options || []).map(formatTrack));
     }
-    if (!result && llmOptions.length) {
+    if ((!result || result.action !== 'play') && llmOptions.length) {
       const heuristicOptions = decision.action === 'choose' ? decision.options.map(formatTrack) : [];
       const options = dedupeOptions([...heuristicOptions, ...llmOptions].sort((a, b) => b.score - a.score));
       result = { action: 'choose', options, confidence: options[0].score };
@@ -174,7 +228,8 @@ async function resolveSong(input, deps) {
       result = { action: 'choose', options: decision.options.map(formatTrack), confidence: decision.confidence };
     } else {
       result = { action: 'not_found', options: [], confidence: decision.confidence };
-      if (req.lyric && !llmOn) result.reason = 'lyric_search_unavailable';
+      if (req.lyric && !llmOn && !(deps.lyrics && deps.lyrics.enabled())) result.reason = 'lyric_search_unavailable';
+      else if (req.lyric) result.reason = 'lyric_not_found';
     }
   }
 
@@ -185,6 +240,7 @@ async function resolveSong(input, deps) {
     ms: Date.now() - started,
     cleaned: req.cleaned,
     lyric: req.lyric,
+    lyricFrom: req.lyricFrom || null,
     readings: req.readings.map((r) => `${r.label}: "${r.title.join(' ')}"${r.artist ? ` / artist "${r.artist.join(' ')}"` : ''}`),
     ...trace
   };
