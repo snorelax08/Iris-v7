@@ -28,6 +28,9 @@ document.addEventListener('DOMContentLoaded', () => {
     analytics.capture("spotify_auth_failed", {
       error_code: authError === "access_denied" ? "access_denied" : "oauth_failed"
     });
+
+    // A failed sign-in used to return to the start page without a word.
+    window.dispatchEvent(new CustomEvent('iris:login-failed', { detail: { cancelled: authError === 'access_denied' } }));
   }
 
   if (authParams.has("logged_in") || authParams.has("error")) {
@@ -441,6 +444,12 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (e) {}
   }
 
+  // The server lost the Spotify sign-in (restart, or access revoked): "try again" can't help.
+  const SIGNED_OUT = "You're signed out of Spotify. Reload the page and connect again.";
+  function httpError(name, res) {
+    return Object.assign(new Error(`${name} returned ${res.status}`), { signedOut: res.status === 401 });
+  }
+
   async function resolveAndPlay(query, alternatives, implicit, seq, commandId, fromLlm) {
     nowPlayingEl.textContent = `Searching: ${query}...`;
 
@@ -463,7 +472,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       if (!res.ok) {
-        throw new Error(`resolve returned ${res.status}`);
+        throw httpError('resolve', res);
       }
 
       result = await res.json();
@@ -479,9 +488,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
       dlog(`Song lookup failed: ${err.message}`, 'error');
 
-      if (seq === commandSeq) {
-        nowPlayingEl.textContent = 'Search failed — try again';
-      }
+      if (seq !== commandSeq) return; // a newer command is on screen; don't replace it with this error
+      if (err.signedOut) { askUser(SIGNED_OUT, seq); return; }
+      nowPlayingEl.textContent = 'Search failed — try again';
 
       resolvedUi({
         action: 'error',
@@ -530,14 +539,15 @@ document.addEventListener('DOMContentLoaded', () => {
     if (result.action === 'play') {
       setPending([result.track, ...result.alternatives], 0);
 
-      await playResolved(result.track, seq, commandId);
-
+      // Before playing: afterwards it replaced "isn't playing yet", or a newer command's result.
       resolvedUi({
         action: 'play',
         message: result.alternatives.length ? result.message : '',
         options: [result.track, ...result.alternatives],
         alternatives: result.alternatives
       });
+
+      await playResolved(result.track, seq, commandId);
 
       return;
     }
@@ -597,12 +607,20 @@ document.addEventListener('DOMContentLoaded', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request)
       });
-      if (!res.ok) throw new Error(`collection returned ${res.status}`);
+      if (!res.ok) throw httpError('collection', res);
       result = await res.json();
     } catch (err) {
       dlog(`${request.kind} lookup failed: ${err.message}`, 'error');
-      if (seq === commandSeq) nowPlayingEl.textContent = 'Search failed — try again';
+      if (seq !== commandSeq) return; // a newer command is on screen; don't replace it with this error
+      if (err.signedOut) { askUser(SIGNED_OUT, seq); return; }
+      nowPlayingEl.textContent = 'Search failed — try again';
       resolvedUi({ action: 'error', message: 'Search failed — try again' });
+      return;
+    }
+
+    // "play kesariya song": the server found it is a title, not a singer.
+    if (result.action === 'title') {
+      await resolveAndPlay(`${request.query} song`, [], false, seq, commandId);
       return;
     }
 
@@ -620,8 +638,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (result.action === 'play') {
       setPending(result.options, 0);
-      await playResolved(result.context, seq, commandId);
       resolvedUi({ action: 'play', message: result.message, options: result.options, alternatives: result.options.slice(1) });
+      await playResolved(result.context, seq, commandId);
       return;
     }
     if (result.action === 'choose') {
@@ -646,11 +664,13 @@ document.addEventListener('DOMContentLoaded', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request)
       });
-      if (!res.ok) throw new Error(`discover returned ${res.status}`);
+      if (!res.ok) throw httpError('discover', res);
       result = await res.json();
     } catch (err) {
       dlog(`Discovery failed: ${err.message}`, 'error');
-      if (seq === commandSeq) nowPlayingEl.textContent = 'Search failed — try again';
+      if (seq !== commandSeq) return; // a newer command is on screen; don't replace it with this error
+      if (err.signedOut) { askUser(SIGNED_OUT, seq); return; }
+      nowPlayingEl.textContent = 'Search failed — try again';
       resolvedUi({ action: 'error', message: 'Search failed — try again' });
       return;
     }
@@ -667,11 +687,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const first = result.tracks[0];
     const before = await SpotifyController.currentState().catch(() => null);
     const ok = await trackCommandAction(commandId, 'discover', () => SpotifyController.playUris(result.tracks.map((t) => t.uri)));
-    if (ok) {
-      const verified = await SpotifyController.verifyPlaying('play_track', first.uri, before);
-      if (verified === false) askUser(`Spotify accepted the ${result.label} songs, but nothing is playing yet. Say it again if nothing starts.`, seq);
+    if (seq !== commandSeq) return;
+    if (!ok) {
+      askUser(`Spotify couldn't start the ${result.label} songs. Try again.`, seq);
+      return;
     }
     resolvedUi({ action: 'play', message: result.message, options: [], alternatives: [] });
+    const verified = await SpotifyController.verifyPlaying('play_track', first.uri, before);
+    if (verified === false) askUser(`Spotify accepted the ${result.label} songs, but nothing is playing yet. Say it again if nothing starts.`, seq);
   }
 
   // Returns true when the intent was handled here; false sends it down the existing
@@ -814,6 +837,11 @@ document.addEventListener('DOMContentLoaded', () => {
           if (opts[intent.index]) {
             pending.current = intent.index;
             await playResolved(opts[intent.index], seq, commandId);
+          } else if (opts.length > 1 || /^(option|choice)\b|^(?!number).+\s(one|option|wala|vala|waala)$/.test(intent.fallbackQuery)) {
+            // "option two" with nothing to pick from searched for a song called "Option Two".
+            askUser(opts.length
+              ? `There ${opts.length === 1 ? 'is only 1 option' : `are only ${opts.length} options`}. Which one?`
+              : "There's nothing to pick from right now. Which song do you want?", seq, opts.length ? undefined : { kind: 'song' });
           } else {
             await resolveAndPlay(
               intent.fallbackQuery,

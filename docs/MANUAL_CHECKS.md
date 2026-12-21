@@ -141,3 +141,17 @@ Bake-off result 2026-12-21 (gemini-3.5-flash-lite): lyrics 16/17 right first gue
 | 5 | "Iris, play Kesariya" | Plays as before, no wait |
 | 6 | "Iris, woh konsa gaana tha tum paas aaye" | Kuch Kuch Hota Hai, played or offered as an option |
 | 7 | "Iris, skip this one and keep the playlist going" | Same as before this step (LLM not asked for commands) |
+
+## Small bug pass (2026-12-22, real mic + Premium)
+
+Restart the server and reload the page first.
+
+| # | Do | Expected |
+|---|---|---|
+| 1 | "Iris, play Kesariya song" | Kesariya plays, not an artist |
+| 2 | "Iris, play Arijit Singh song" | Arijit Singh plays |
+| 3 | "Iris, play Rap God" / "Iris, play Party in the USA" | That song |
+| 4 | "Iris, volume up by 20" / "Iris, volume fifty" | +20 / 50% |
+| 5 | Play a song, play another, then next, previous, previous | Ends on the first song |
+| 6 | Reload, then "Iris, option two" | Says there is nothing to pick from |
+| 7 | Restart the server with the page open, then "Iris, play Believer" | Says you're signed out; reload shows Connect Spotify |

@@ -115,7 +115,7 @@
   // Checked BEFORE resume: "start again" is a restart, not a resume.
   const RESTART = re(
     'restart|start again|start over|start this again|start this song again|start the song again|start it again|' +
-      'start from the beginning|start from the start|from the beginning|from start|from the top|replay|' +
+      'start from (?:the )?beginning|start from the start|from the beginning|from start|from the top|replay|' +
       // "play that again" is PLAY_CONTEXT (replay the last track), see contextReference.
       'play it again|play this again|play the song again|' +
       'phir se|phir se chalao|phir se bajao|dobara|dobara chalao|dobara bajao|shuru se'
@@ -148,9 +148,14 @@
   // "pehle jo song chal raha tha, uspe wapas jao" (the song that was playing before).
   const PREVIOUS_HI = /^pehle jo (?:song|gaana|track) chal raha tha(?: (?:uspe|us pe|usi pe|us par) wapas(?: chalo)?)?$/;
 
-  const REJECT = /^(no|nope|not (this|that)( one)?|wrong( one| song)?|thats wrong|that is wrong|not that song|galat|galat gaana|ye nahi|yeh nahi|nahi ye|other one|the other one)$/;
+  const REJECT = /^(no|nope|nahi|nahin|not (this|that)( one)?|wrong( one| song)?|thats wrong|that is wrong|not that song|galat|galat gaana|ye nahi|yeh nahi|nahi ye|other one|the other one)$/;
   // "no, not that song", "nahi ye wala nahi", "stop, mujhe ye nahi chahiye".
   const REJECT_LONG = /^(?:(?:no|nope|nahi|stop)\s+)?(?:not (?:this|that)(?: one| song)?|(?:mujhe\s+)?(?:ye|yeh|isko|this)(?: wala)? nahi(?: chahiye)?|nahi (?:ye|yeh)(?: wala)?(?: nahi)?)$/;
+
+  // "Iris, cancel" searched for a song called Cancel. These do nothing ("play cancel" still plays).
+  const CANCEL = /^(cancel|cancel that|never ?mind|forget it|leave it|rehne do|kuch nahi)$/;
+  // Titles that are also commands: after a clear "play" they are the song ("play Hold On").
+  const PLAY_TITLES = /^(hold on|freeze|silence|quiet|shut up|change)$/;
 
   const MUTE = /^(mute|mute it|mute the (music|song|volume)|awaaz band karo|awaz band karo|(awaaz|awaz|sound|music|volume|gaana)( ko)? mute)$/;
   const UNMUTE = /^(unmute|unmute it|unmute the (music|song|volume)|(awaaz|awaz|sound|music|volume|gaana)( ko)? unmute|(awaaz|awaz|sound|volume)( wapas)? on)$/;
@@ -169,8 +174,17 @@
   // Applied to a normalised COPY for volume parsing only, so "play volume maxx"
   // and "volume maxx" (a real song) are never rewritten.
   function volumeNumbers(t) {
-    return t.replace(/\b(hundred|onehundred|maximum|max|full|poora|puri|pura)\b/g, '100');
+    return t.replace(/\b(?:one |a )?hundred\b/g, '100')
+      .replace(/\b(onehundred|maximum|max|full|poora|puri|pura)\b/g, '100')
+      // Chrome sometimes writes the number as a word; "volume fifty" became a song search.
+      .replace(NUMBER_WORDS, function (_, tens, unit, single) {
+        return String(tens ? TENS[tens] + (unit ? UNITS.indexOf(unit) : 0) : single === 'half' ? 50 : UNITS.indexOf(single));
+      });
   }
+  const UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven',
+    'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+  const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+  const NUMBER_WORDS = new RegExp('\\b(?:(' + Object.keys(TENS).join('|') + ')(?: (' + UNITS.slice(1, 10).join('|') + '))?|(half|' + UNITS.join('|') + '))\\b', 'g');
 
   const VOLUME_SET =
     /\b(?:set|change|make|put|rakho|karo|kar do|kar)\s+(?:the\s+)?(?:volume|awaaz|awaz|sound)\s+(?:to|at|on|ko|pe|par)?\s*(\d{1,3})(?:\s*(?:%|percent))?\b|\b(?:volume|awaaz|awaz|sound)\s+(?:ko\s+|to\s+|at\s+|on\s+)?(\d{1,3})(?:\s*(?:%|percent))?\b|\b(?:volume|awaaz|awaz)\s+(\d{1,3})\s+(?:pe|par|percent)\b/;
@@ -392,7 +406,7 @@
   // is still resolved as a title through the normal track pipeline.
   const MARKERS = new Set([
     'something', 'anything', 'some', 'any', 'music', 'song', 'songs', 'track', 'tracks',
-    'playlist', 'playlists', 'mix', 'gaana', 'gaane', 'gana', 'geet', 'kuch', 'koi', 'kutch'
+    'playlist', 'playlists', 'mix', 'beats', 'hits', 'tunes', 'gaana', 'gaane', 'gana', 'geet', 'kuch', 'koi', 'kutch'
   ]);
 
   // Removed from the RESIDUAL to decide whether the utterance is purely a vibe
@@ -598,7 +612,14 @@
     if (/\b(volume|awaaz|awaz|sound)\s+(100|max|maximum|full)\b|\b(100|max|full)\s+(volume|awaaz|awaz)\b/.test(v)) {
       return { type: 'volume_set', intent: 'SET_VOLUME', value: 100, confidence: 0.97 };
     }
-    const step = BIG_STEP.test(t) ? 30 : 15;
+    let step = BIG_STEP.test(t) ? 30 : 15;
+    // "turn it up to 80" is a level; "volume up by 20" is a step. Both used to be +15.
+    if (VOLUME_UP.test(v) || VOLUME_DOWN.test(v)) {
+      if ((m = v.match(/\bto (\d{1,3})\b/))) {
+        return { type: 'volume_set', intent: 'SET_VOLUME', value: Math.min(100, parseInt(m[1], 10)), confidence: 0.96 };
+      }
+      if ((m = v.match(/\b(?:by|up|down) (\d{1,3})\b/)) && +m[1] > 0) step = Math.min(100, parseInt(m[1], 10));
+    }
     if (VOLUME_UP.test(t)) return { type: 'volume_up', intent: 'INCREASE_VOLUME', step: step, confidence: 0.95 };
     if (VOLUME_DOWN.test(t)) return { type: 'volume_down', intent: 'DECREASE_VOLUME', step: step, confidence: 0.95 };
     // Phase 1: a volume noun plus a direction word in a short utterance, with any filler
@@ -656,6 +677,7 @@
 
     const ctl = control(t);
     if (ctl) return out(ctl);
+    if (CANCEL.test(t)) return out({ type: 'unknown', confidence: 0.9 });
 
     // 2b. Phase 1: the same commands inside chatty Hinglish ("agla gaana chalao",
     //     "pause kar zara", "option two select karo"). Detection uses a spelling-
@@ -720,20 +742,23 @@
     if (rest !== null) {
       rest = rest.replace(REST_TRAIL, '').trim() || rest;
       // "play music", "play something" (no preferences) -> resume, not a song search.
-      if (!search && /^(some |any )?(music|songs?|something|anything|kuch bhi|koi gaana|koi bhi gaana|kuch|koi)$/.test(rest)) {
+      if (!search && /^(some |any |a |ek )?(music|songs?|something|anything|kuch bhi|koi gaana|koi bhi gaana|kuch|koi)$/.test(rest)) {
         return out({ type: 'resume', intent: 'RESUME', confidence: 0.9 });
       }
 
       // Transport after a play verb: "play next", "play the previous one".
       const inner = rest.replace(/^the\s+/, '');
-      const ctlRest = control(inner);
+      const ctlRest = PLAY_TITLES.test(inner) ? null : control(inner);
       if (ctlRest && ctlRest.type !== 'reject') return out(ctlRest);
 
       // "play a romantic hindi song" etc.
       const pref = parsePreferences(rest);
       const early = beforeDiscovery(rest, pref, search);
       if (early) return early;
-      if (!search && isDiscovery(pref)) {
+      // "play Rap God", "play Party in the USA": one genre/activity word inside other words,
+      // after a clear "play", is a title. Vibe requests say "songs"/"music" or only the vibe.
+      const titled = /^play\s/.test(t) && !pref.marker && pref.residual.length > 0 && Object.keys(pref.preferences).length === 1;
+      if (!search && !titled && isDiscovery(pref)) {
         return discoveryResult(rest, pref, { confidence: 0.9 });
       }
 
@@ -901,7 +926,8 @@
 
     // ---- similarity: "something like The Weeknd", "similar to Drake", "jaisa Arijit"
     const sim = phrase.match(/^(?:something\s+|some\s+|songs?\s+|music\s+)?(?:like|similar to|sounds like|same as|jaisa|jaise)\s+(.+)$/);
-    if (sim) {
+    // "play Like a Prayer", "Like I Can": a title, not "similar to a prayer".
+    if (sim && !/^like (?:a|an|i|you|we|my) /.test(phrase)) {
       let target = sim[1].trim();
       // "X but slower" -> keep "slower" as an energy preference, not part of the artist.
       const butIdx = target.search(/\s+but\s+/);
@@ -1018,7 +1044,9 @@
         intent: search ? 'SEARCH_ARTIST' : 'PLAY_ARTIST',
         query: artist,
         implicit: false,
-        entities: { artist: artist },
+        // "play kesariya song" / "play arijit singh song": one song or its singer. The
+        // server checks which (orTitle); "songs" always means the singer.
+        entities: p === artistPatterns[2] && / song$/.test(phrase) ? { artist: artist, orTitle: true } : { artist: artist },
         confidence: 0.85
       });
     }
@@ -1049,6 +1077,11 @@
     };
 
     if (search) return null;
+
+    // "play new songs" looked for an artist called "New".
+    if (/^(?:some |the )?new (?:songs|music|gaane|releases)$/.test(p)) {
+      return discoveryResult('latest songs', parsePreferences('latest songs'), { confidence: 0.88 });
+    }
 
     // Replay the last track: "that again", "that one again", "wahi gaana dobara".
     if (/^(?:that|that one|that song|the same song|same song|wahi|wahi gaana|wahi song)(?: (?:again|dobara|phir se|ek baar aur))(?: laga| lagao| chala| chalao)?$/.test(p)) {

@@ -253,6 +253,13 @@ async function performTokenRefresh(req, bundle) {
       err.response ? `Spotify returned ${err.response.status}` : err.message
     );
 
+    // 400 = Spotify no longer accepts this sign-in (access revoked). Forget it, so a reload
+    // shows Connect Spotify; before, the app stayed "signed in" with no way to connect again.
+    if (err.response && err.response.status === 400) {
+      delete req.session.spotifyTokens;
+      await saveSession(req).catch(() => {});
+    }
+
     throw createError('refresh_failed');
   }
 }

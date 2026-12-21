@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — small bug pass (2026-12-22)
+
+No new dependencies or scopes. Tested offline with fakes; the voice table in `docs/MANUAL_CHECKS.md` ("Small bug pass") still needs a real mic and account.
+
+What Iris understands (parser):
+- Volume: numbers as words ("volume fifty"), "turn it up to 80" sets 80, "volume up by 20" moves 20 (it always moved 15).
+- "play rap god", "play party in the usa", "play country roads", "play like a prayer", "play hold on" are songs, not a genre mix, a "similar to" request or a pause. "play rap" and "play punjabi songs/hits" are still mixes.
+- "play kesariya song" is a song and "play arijit singh song" is the singer: the server checks whether Spotify's songs for the name are mostly by that name (`orTitle` in `/api/collection`).
+- "play new songs" no longer looks for an artist called "New". "play a song" resumes like "play some music". "cancel" / "never mind" do nothing instead of searching. "nahi" alone is "no". "start from beginning" restarts.
+
+App:
+- Next, previous, previous went forward again; it now keeps going back.
+- "Option two" with nothing to pick from asks instead of searching for those words; "option four" of three says there are only 3.
+- "... isn't playing yet" was replaced straight away by "Playing ...". An old request's "Search failed" could replace a newer result. The "Say option two" hint came back after the options had expired.
+- Signed out while the page is open (for example after a server restart): Iris says so instead of "Search failed". A dead sign-in on load no longer stays on "Connecting the Spotify player", and if Spotify rejects the saved sign-in it is forgotten, so a reload shows Connect Spotify. A failed or cancelled Spotify login shows a message.
+
+Tests: new `test/auth.test.js` and `test/smoke/bugfixes.js`, more rows in matching, context and collections.
+
 ## Unreleased — AI integration, LLM step (optional Gemini fallback)
 
 No new dependencies. Off unless `IRIS_LLM_PROVIDER` and a key are set (Gemini free tier chosen by the owner, 2026-12-21).

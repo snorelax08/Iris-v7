@@ -117,7 +117,23 @@ function decide(kind, scored, label) {
   };
 }
 
+// "play X song": X is the singer only if Spotify's songs for X are mostly by X ("arijit
+// singh"); for a title ("kesariya") they are by other people. An artist named exactly like
+// a title nearly always exists, so the artist search alone can't tell.
+async function isTitle(query, deps) {
+  const tracks = await deps.search(query, 'track');
+  const q = phoneticTokens(query);
+  const by = tracks.filter((t) => (t.artists || []).some((a) => {
+    const name = phoneticTokens(a.name);
+    return q.every((w) => name.includes(w));
+  }));
+  return tracks.length > 0 && by.length * 2 < tracks.length;
+}
+
 async function resolveArtist(req, deps) {
+  if (req.orTitle && await isTitle(req.query, deps)) {
+    return { action: 'title', options: [], confidence: 0, message: '' };
+  }
   const items = await deps.search(req.query, 'artist');
   return decide('artist', items.map((item, i) => ({ item, score: scoreArtist(req.query, item, i) })), 'artist');
 }
