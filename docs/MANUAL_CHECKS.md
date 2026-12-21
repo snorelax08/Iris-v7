@@ -132,8 +132,13 @@ Then a spoken check with the server restarted:
 
 | # | Say | Expected |
 |---|---|---|
-| 1 | "Iris, skip this one and keep the playlist going" | Log shows `LLM read ... as "next"`, next song plays |
-| 2 | "Iris, actually, go back to the song before this one" | Previous song |
-| 3 | "Iris, which song has the line is this the real life" | Bohemian Rhapsody, with `has the words` in the Lyrics line |
-| 4 | "Iris, play the song that goes hello darkness my old friend" | The Sound of Silence (or a question), never Adele's Hello |
-| 5 | "Iris, play Kesariya" | Plays as before; no LLM line in the log |
+Bake-off result 2026-12-21 (gemini-3.5-flash-lite): lyrics 16/17 right first guess; commands fixed 4/9 but turned 1 real song into a command, median 5 s. Decision: **lyric lines only** (`IRIS_LLM_FOR=lyrics`, the default). Expect a few seconds' wait on lyric requests.
+
+| # | Say | Expected |
+|---|---|---|
+| 1 | "Iris, which song has the line is this the real life" | Bohemian Rhapsody, with `has the words` in the Lyrics line |
+| 2 | "Iris, play the song that goes hello darkness my old friend" | The Sound of Silence (or a question), never Adele's Hello |
+| 3 | "Iris, find the song that says I came in like a wrecking ball" | Wrecking Ball, Miley Cyrus |
+| 4 | "Iris, woh gaana jisme channa mereya mereya aata hai" | Channa Mereya |
+| 5 | "Iris, play Kesariya" | Plays as before, no wait |
+| 6 | "Iris, skip this one and keep the playlist going" | Same as before this step (LLM not asked for commands) |

@@ -16,7 +16,9 @@
 - [x] Phase 5: discovery without the Recommendations API (code + offline tests; real-account rating in docs/MANUAL_CHECKS.md still to run)
 - [x] Phase 6: lyrics, verified against LRCLIB (code + offline tests; real-account table in docs/MANUAL_CHECKS.md still to run). Finds title-like lines only; lines not in the title wait for the LLM step
 - [x] LLM step: provider layer (Gemini free tier chosen 2026-12-21, off by default), reinterpretation of non-song requests, LLM lyric guesses checked by LRCLIB, `npm run eval:llm` bake-off (code + offline tests)
-- [ ] Run the bake-off on SEBAS with a Gemini key, then decide whether to switch it on
+- [x] Bake-off on SEBAS (2026-12-21): lyrics 16/17, commands not safe yet (1 song -> command, 5 s). Switched on for lyric lines only
+- [ ] Spoken check of the lyric rows with Gemini on (docs/MANUAL_CHECKS.md, LLM step)
+- [ ] Commands via LLM (`IRIS_LLM_FOR=all`): fix the song-turned-command case and the speed first, then re-run the bake-off
 - [ ] Dataset: IRIS-160 "safar khoobsurat hai" is labelled Safarnama, but LRCLIB's Safarnama lyrics don't contain that line; check the label
 - [ ] Seed list (`backend/music/discovery-seeds.json`) is hand-made: grow it from real use
 

@@ -62,6 +62,15 @@ function enabled() {
   return false;
 }
 
+// Owner's decision 2026-12-21 (after the bake-off): the LLM is used for lyric lines only.
+// Lyrics: 16/17 right, checked by LRCLIB. Commands: 1 real song became a command and the
+// median answer took 5 s, so IRIS_LLM_FOR=all stays an explicit opt-in.
+function useFor() {
+  return String(env('IRIS_LLM_FOR', 'lyrics')).toLowerCase() === 'all' ? 'all' : 'lyrics';
+}
+// A lyric search may wait longer than a command: the free tier answered in ~5 s (90%: 8.6 s).
+const lyricTimeoutMs = () => parseInt(env('IRIS_LLM_LYRIC_TIMEOUT_MS', '9000'), 10);
+
 const timeoutMs = () => parseInt(env('IRIS_LLM_TIMEOUT_MS', env('AKON_LLM_TIMEOUT_MS', '2500')), 10);
 
 // ---------------------------------------------------------------- providers (text in, text out)
@@ -208,4 +217,4 @@ async function llmExtract(utterance, deps) {
 
 function _reset() { cache.clear(); used = 0; day = ''; }
 
-module.exports = { interpret, llmExtract, enabled, providerName, sanitize, _reset, DEFAULT_GEMINI_MODEL };
+module.exports = { interpret, llmExtract, enabled, providerName, useFor, lyricTimeoutMs, sanitize, _reset, DEFAULT_GEMINI_MODEL };

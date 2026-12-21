@@ -190,15 +190,17 @@ async function resolveSong(input, deps) {
   }
 
   // LLM fallback only when heuristics didn't reach "play" (or it's clearly a lyric).
-  const llmOn = llm && llm.enabled && llm.enabled();
+  // Owner's choice 2026-12-21: by default only lyric lines go to the LLM (llm.useFor()).
+  const llmOn = llm && llm.enabled && llm.enabled() && (req.lyric || !llm.useFor || llm.useFor() === 'all');
   const lyricPlayed = source === 'lyrics' && result.action === 'play';
   if (llmOn && !lyricPlayed && (!result || result.action !== 'play' || req.lyric)) {
-    const answer = llm.interpret ? await llm.interpret(input.query) : { kind: 'song', candidates: await llm.extract(input.query) };
+    const opts = req.lyric && llm.lyricTimeoutMs ? { timeout: llm.lyricTimeoutMs() } : undefined;
+    const answer = llm.interpret ? await llm.interpret(input.query, opts) : { kind: 'song', candidates: await llm.extract(input.query) };
     trace.llm = answer;
     // LLM step: "skip this one and keep the playlist going" is not a song. The model's
     // short command is re-read by the rules parser; only an intent the rules know, and
     // never another plain song search, is sent back for the app to carry out.
-    if (answer.kind === 'command' && !input.noReinterpret) {
+    if (answer.kind === 'command' && !input.noReinterpret && (!llm.useFor || llm.useFor() === 'all')) {
       const intent = extractIntent(answer.command);
       if (intent && intent.type !== 'unknown' && !(intent.type === 'play_song' && intent.intent === 'PLAY_TRACK')) {
         result = { action: 'reinterpret', command: answer.command, options: [], confidence: 0 };

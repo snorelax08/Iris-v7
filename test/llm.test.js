@@ -13,7 +13,7 @@ const report = (ok, msg) => { if (!ok) fails++; console.log(`${ok ? 'PASS' : 'FA
 
 const FAKE_KEY = 'test-key-not-real-0000';
 const setEnv = (vars) => {
-  for (const k of ['IRIS_LLM_PROVIDER', 'GEMINI_API_KEY', 'ANTHROPIC_API_KEY', 'IRIS_LLM_MODEL', 'IRIS_LLM_DAILY_MAX']) delete process.env[k];
+  for (const k of ['IRIS_LLM_PROVIDER', 'GEMINI_API_KEY', 'ANTHROPIC_API_KEY', 'IRIS_LLM_MODEL', 'IRIS_LLM_DAILY_MAX', 'IRIS_LLM_FOR']) delete process.env[k];
   Object.assign(process.env, vars);
   llm._reset();
 };
@@ -153,6 +153,25 @@ const geminiReply = (obj) => ({ data: { candidates: [{ content: { parts: [{ text
   {
     const r = await run('play the song that goes hello darkness my old friend', { kind: 'lyric', command: null, candidates: [{ title: 'The Sound of Silence', artist: 'Simon & Garfunkel' }] }, { implicit: false });
     report(r.action === 'choose' && r.options[0].name === 'The Sound of Silence', `LLM guess with unknown lyrics is offered, not played (${who(r)})`);
+  }
+
+  {
+    // Owner's choice 2026-12-21: lyric lines only (the default).
+    setEnv({ IRIS_LLM_PROVIDER: 'gemini', GEMINI_API_KEY: FAKE_KEY });
+    report(llm.useFor() === 'lyrics', 'default use: lyric lines only');
+    setEnv({ IRIS_LLM_PROVIDER: 'gemini', GEMINI_API_KEY: FAKE_KEY, IRIS_LLM_FOR: 'all' });
+    report(llm.useFor() === 'all', 'IRIS_LLM_FOR=all opts in to commands too');
+    delete process.env.IRIS_LLM_FOR;
+    const calls = [];
+    const lyricsOnly = (answer) => ({ enabled: () => true, useFor: () => 'lyrics', lyricTimeoutMs: () => 9000,
+      interpret: async (text, opts) => { calls.push({ text, opts }); return answer; } });
+    const go = (query, answer, implicit = true) => resolveSong({ query, alternatives: [], implicit }, { search, llm: lyricsOnly(answer), lyrics });
+    const r1 = await go('skip this one and keep the playlist going', { kind: 'command', command: 'next', candidates: [] });
+    report(calls.length === 0 && r1.action !== 'reinterpret', `lyrics-only: a missed command is not sent to the LLM (${who(r1)})`);
+    const r2 = await go('which song has the line is this the real life', { kind: 'lyric', command: null, candidates: [{ title: 'Bohemian Rhapsody', artist: 'Queen' }] }, false);
+    report(calls.length === 1 && calls[0].opts && calls[0].opts.timeout === 9000 && r2.action === 'play', `lyrics-only: a lyric line is sent, with the longer 9 s wait (${who(r2)})`);
+    const r3 = await go('play the song that goes hello darkness my old friend', { kind: 'command', command: 'next', candidates: [] }, false);
+    report(r3.action !== 'reinterpret', `lyrics-only: a "command" answer to a lyric line is ignored (${who(r3)})`);
   }
 
   console.log(fails ? `\n${fails} LLM TEST(S) FAILED` : '\nALL LLM TESTS PASSED');

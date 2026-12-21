@@ -40,7 +40,9 @@ router.post('/resolve', async (req, res) => {
     llm: {
       enabled: llm.enabled,
       extract: llm.llmExtract,
-      interpret: (text) => llm.interpret(text)
+      interpret: (text, opts) => llm.interpret(text, opts),
+      useFor: llm.useFor,
+      lyricTimeoutMs: llm.lyricTimeoutMs
     },
     // Phase 6: picks for a lyric line are checked against LRCLIB (free, no key; IRIS_LYRICS=off disables).
     lyrics: {
