@@ -1,0 +1,122 @@
+'use strict';
+/**
+ * LLM step, offline. The provider HTTP call is mocked, so these check our rules
+ * (request shape, validation, budget, never-throw, what may play), not model quality.
+ * Model quality is measured by `npm run eval:llm` on a machine with a real key.
+ */
+const llm = require('../backend/music/llm');
+const { resolveSong } = require('../backend/music/resolver');
+const { normalize } = require('../backend/music/text');
+
+let fails = 0;
+const report = (ok, msg) => { if (!ok) fails++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${msg}`); };
+
+const FAKE_KEY = 'test-key-not-real-0000';
+const setEnv = (vars) => {
+  for (const k of ['IRIS_LLM_PROVIDER', 'GEMINI_API_KEY', 'ANTHROPIC_API_KEY', 'IRIS_LLM_MODEL', 'IRIS_LLM_DAILY_MAX']) delete process.env[k];
+  Object.assign(process.env, vars);
+  llm._reset();
+};
+const geminiReply = (obj) => ({ data: { candidates: [{ content: { parts: [{ text: JSON.stringify(obj) }] } }] } });
+
+(async () => {
+  // ---------------------------------------------------------------- switching on
+  setEnv({});
+  report(!llm.enabled() && llm.providerName() === 'none', 'no provider and no key -> off (default)');
+  setEnv({ IRIS_LLM_PROVIDER: 'gemini' });
+  report(!llm.enabled(), 'gemini without GEMINI_API_KEY -> off');
+  setEnv({ ANTHROPIC_API_KEY: 'x' });
+  report(llm.enabled() && llm.providerName() === 'anthropic', 'only ANTHROPIC_API_KEY set -> anthropic, as before this step');
+  setEnv({ IRIS_LLM_PROVIDER: 'none', ANTHROPIC_API_KEY: 'x' });
+  report(!llm.enabled(), 'IRIS_LLM_PROVIDER=none wins over a key');
+
+  // ---------------------------------------------------------------- the Gemini request
+  setEnv({ IRIS_LLM_PROVIDER: 'gemini', GEMINI_API_KEY: FAKE_KEY });
+  let seen = null;
+  const post = async (url, body, cfg) => { seen = { url, body, cfg }; return geminiReply({ kind: 'command', command: 'next', candidates: [] }); };
+  const a = await llm.interpret('skip this one and keep the playlist going', { post });
+  report(a.kind === 'command' && a.command === 'next', `answer parsed (${JSON.stringify(a)})`);
+  report(/\/v1beta\/models\/gemini-2\.5-flash-lite:generateContent$/.test(seen.url), `default model gemini-2.5-flash-lite (${seen.url})`);
+  report(seen.cfg.headers['x-goog-api-key'] === FAKE_KEY && !seen.url.includes(FAKE_KEY), 'key goes in the header, never the URL');
+  report(seen.body.contents[0].parts[0].text === 'skip this one and keep the playlist going' && JSON.stringify(seen.body).length < 4000,
+    'only the spoken text is sent (plus the fixed instructions)');
+  report(seen.body.generationConfig.thinkingConfig.thinkingBudget === 0, 'thinking off for 2.5 models (speed)');
+  seen = null;
+  await llm.interpret('Skip this one and keep the playlist going', { post });
+  report(seen === null, 'same request again -> cached, no second call');
+
+  setEnv({ IRIS_LLM_PROVIDER: 'gemini', GEMINI_API_KEY: FAKE_KEY, IRIS_LLM_MODEL: 'gemini-3.1-flash-lite' });
+  await llm.interpret('x y', { post });
+  report(seen.body.generationConfig.thinkingConfig.thinkingLevel === 'low', 'gemini-3 models get thinkingLevel low');
+
+  // ---------------------------------------------------------------- never throws, never leaks
+  setEnv({ IRIS_LLM_PROVIDER: 'gemini', GEMINI_API_KEY: FAKE_KEY });
+  const warn = console.warn;
+  let logged = '';
+  console.warn = (...args) => { logged += args.join(' '); };
+  const err = Object.assign(new Error('Request failed'), { config: { headers: { 'x-goog-api-key': FAKE_KEY } }, response: { status: 429, data: { error: { message: 'Resource exhausted' } } } });
+  const b = await llm.interpret('anything', { post: async () => { throw err; } });
+  console.warn = warn;
+  report(b.kind === 'unknown', 'rate limit (429) -> unknown, rules answer stands');
+  report(logged.includes('429') && !logged.includes(FAKE_KEY), `error logged without the key ("${logged}")`);
+
+  setEnv({ IRIS_LLM_PROVIDER: 'gemini', GEMINI_API_KEY: FAKE_KEY, IRIS_LLM_DAILY_MAX: '1' });
+  let calls = 0;
+  const counting = async () => { calls++; return geminiReply({ kind: 'unknown', command: null, candidates: [] }); };
+  console.warn = () => {};
+  await llm.interpret('one', { post: counting });
+  await llm.interpret('two', { post: counting });
+  console.warn = warn;
+  report(calls === 1, 'daily budget: the 2nd distinct call is not made');
+
+  // ---------------------------------------------------------------- validation
+  report(llm.sanitize({ kind: 'delete everything', command: 'x' }).kind === 'unknown', 'unknown kind -> unknown');
+  report(llm.sanitize({ kind: 'command', command: '' }).kind === 'unknown', 'command without text -> unknown');
+  const many = llm.sanitize({ kind: 'song', candidates: [1, 2, 3, 4].map((i) => ({ title: 'T' + i, artist: 'A'.repeat(500) })) });
+  report(many.candidates.length === 3 && many.candidates[0].artist.length === 80, 'at most 3 candidates, lengths capped');
+  report(llm.sanitize({ kind: 'command', command: 'next', candidates: [{ title: 'x' }] }).candidates.length === 0, 'a command carries no songs');
+
+  // ---------------------------------------------------------------- resolver: what may happen
+  let n = 0;
+  const T = (name, artist) => ({ id: `m${++n}`, uri: `spotify:track:m${n}`, name, artists: [{ name: artist }], album: { name, images: [] }, popularity: 80 });
+  const CATALOG = [T('Bohemian Rhapsody', 'Queen'), T('Is This Real Life', 'Samoss'), T('The Sound of Silence', 'Simon & Garfunkel'), T('Hello', 'Adele')];
+  const words = (s) => normalize(s).split(' ').filter(Boolean);
+  async function search(q) {
+    const f = q.match(/^track:"([^"]*)" artist:"([^"]*)"$/);
+    if (f) return CATALOG.filter((t) => normalize(t.name).includes(normalize(f[1])) && normalize(t.artists[0].name).includes(normalize(f[2])));
+    const qw = words(q);
+    return CATALOG.filter((t) => qw.some((w) => words(t.name).includes(w)));
+  }
+  const LYR = { 'bohemian rhapsody|queen': 'is this the real life, is this just fantasy', 'hello|adele': 'hello from the other side' };
+  const lyrics = { enabled: () => true, verify: async (song, line) => {
+    const l = LYR[normalize(song.title) + '|' + normalize(song.artist || '')];
+    return l === undefined ? null : normalize(l).includes(normalize(line));
+  } };
+  const fakeLlm = (answer) => ({ enabled: () => true, interpret: async () => answer });
+  const run = (query, answer, extra = {}) => resolveSong(Object.assign({ query, alternatives: [], implicit: true }, extra), { search, llm: fakeLlm(answer), lyrics });
+  const who = (r) => r.track ? `${r.action} ${r.track.name} — ${r.track.artists[0]}` : `${r.action} ${r.command || ''}[${(r.options || []).map((o) => o.name).join(', ')}]`;
+
+  {
+    const r = await run('skip this one and keep the playlist going', { kind: 'command', command: 'next', candidates: [] });
+    report(r.action === 'reinterpret' && r.command === 'next', `not a song -> the app gets "next" to run through the rules (${who(r)})`);
+    const again = await run('skip this one and keep the playlist going', { kind: 'command', command: 'next', candidates: [] }, { noReinterpret: true });
+    report(again.action !== 'reinterpret', 'already an LLM reading -> no second reinterpret (no loops)');
+    const song = await run('blah blah', { kind: 'command', command: 'play blah blah', candidates: [] });
+    report(song.action !== 'reinterpret', `a "command" that is just another song search is ignored (${who(song)})`);
+  }
+  {
+    const r = await run('which song has the line is this the real life', { kind: 'lyric', command: null, candidates: [{ title: 'Bohemian Rhapsody', artist: 'Queen' }] }, { implicit: false });
+    report(r.action === 'play' && r.track.name === 'Bohemian Rhapsody' && r.source === 'llm', `LLM guess whose lyrics have the words plays (${who(r)})`);
+  }
+  {
+    const r = await run('play the song that goes hello darkness my old friend', { kind: 'lyric', command: null, candidates: [{ title: 'Hello', artist: 'Adele' }] }, { implicit: false });
+    report(r.action !== 'play' && !(r.options || []).some((o) => o.name === 'Hello'), `LLM guess whose lyrics lack the words is dropped (${who(r)})`);
+  }
+  {
+    const r = await run('play the song that goes hello darkness my old friend', { kind: 'lyric', command: null, candidates: [{ title: 'The Sound of Silence', artist: 'Simon & Garfunkel' }] }, { implicit: false });
+    report(r.action === 'choose' && r.options[0].name === 'The Sound of Silence', `LLM guess with unknown lyrics is offered, not played (${who(r)})`);
+  }
+
+  console.log(fails ? `\n${fails} LLM TEST(S) FAILED` : '\nALL LLM TESTS PASSED');
+  process.exit(fails ? 1 : 0);
+})();

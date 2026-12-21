@@ -39,7 +39,8 @@ router.post('/resolve', async (req, res) => {
       ),
     llm: {
       enabled: llm.enabled,
-      extract: llm.llmExtract
+      extract: llm.llmExtract,
+      interpret: (text) => llm.interpret(text)
     },
     // Phase 6: picks for a lyric line are checked against LRCLIB (free, no key; IRIS_LYRICS=off disables).
     lyrics: {
@@ -50,7 +51,8 @@ router.post('/resolve', async (req, res) => {
 
   try {
     const result = await resolveSong(
-      { query, alternatives, implicit: !!body.implicit },
+      // noReinterpret: the app is already carrying out an LLM reading; don't loop.
+      { query, alternatives, implicit: !!body.implicit, noReinterpret: !!body.noReinterpret },
       deps
     );
 

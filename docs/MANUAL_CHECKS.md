@@ -120,3 +120,20 @@ Limit, on purpose: Iris can only find songs whose **title** is close to the line
 | 8 | "Iris, play the song that goes hello darkness my old friend" | Not Adele's "Hello". "Couldn't find" is fine until the LLM step |
 | 9 | "Iris, which song has the line is this the real life" | Nothing wrong plays. "Couldn't find" is fine until the LLM step |
 
+## LLM step: bake-off (your machine, your Gemini key)
+
+1. In `.env`: `IRIS_LLM_PROVIDER=gemini` and `GEMINI_API_KEY=...` (free key from Google AI Studio). Don't paste the key anywhere else.
+2. `npm run eval:llm` (about 7 minutes: it waits 4.5 s between calls to stay inside the free tier). Optional: `npm run eval:llm -- --model gemini-2.5-flash` to compare.
+3. Paste the "Summary" block back. It has no key or account data.
+
+Pass to switch it on: "real songs turned into commands" is 0, lyric top 3 >= 80%, and the speed is acceptable for a voice command. Control commands the rules already understand never reach the LLM.
+
+Then a spoken check with the server restarted:
+
+| # | Say | Expected |
+|---|---|---|
+| 1 | "Iris, skip this one and keep the playlist going" | Log shows `LLM read ... as "next"`, next song plays |
+| 2 | "Iris, actually, go back to the song before this one" | Previous song |
+| 3 | "Iris, which song has the line is this the real life" | Bohemian Rhapsody, with `has the words` in the Lyrics line |
+| 4 | "Iris, play the song that goes hello darkness my old friend" | The Sound of Silence (or a question), never Adele's Hello |
+| 5 | "Iris, play Kesariya" | Plays as before; no LLM line in the log |

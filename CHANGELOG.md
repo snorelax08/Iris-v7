@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — AI integration, LLM step (optional Gemini fallback)
+
+No new dependencies. Off unless `IRIS_LLM_PROVIDER` and a key are set (Gemini free tier chosen by the owner, 2026-12-21).
+
+- `backend/music/llm.js`: provider layer (`none` | `gemini` | `anthropic`), one JSON answer per request: a short command, song guesses, or "unknown". Output is validated (known kinds only, max 3 songs, capped lengths). Never throws; errors, rate limits and a daily budget (`IRIS_LLM_DAILY_MAX`) fall back to the rules. Answers are cached. Keys are only read from the environment and never logged.
+- Resolver: asked only when the song search fails (or for a lyric line). A command ("skip this one and keep the playlist going" -> "next") is re-read by the rules parser and sent back as `reinterpret`; the app runs it once (no loops). A command that is just another song search is ignored. Song guesses for a lyric line play only if LRCLIB confirms the words; unknown lyrics are offered, not played.
+- `test/llm.test.js` (offline, mocked provider). `npm run eval:llm`: bake-off on the dataset with a real key (fixed misses, real songs wrongly turned into commands, lyric top 1/top 3, latency).
+
 ## Unreleased — AI integration, Phase 6 (find a song by its lyrics)
 
 No new dependencies, no keys, no new scopes. One new outside service: LRCLIB (free, no key; `IRIS_LYRICS=off` turns it off).

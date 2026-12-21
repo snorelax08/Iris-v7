@@ -10,6 +10,7 @@
 const { parseSongRequest, buildSearchQueries } = require('./query');
 const { filterTracks, scoreTracks, pickBestTrack } = require('./rank');
 const { normalize } = require('./text');
+const { extractIntent } = require('../../shared/intent');
 
 const BATCH = 3;
 
@@ -98,6 +99,7 @@ function message(result) {
       ? `Playing ${who(result.track)}. Not it? Say "option two" for ${who(result.alternatives[0])}.`
       : `Playing ${who(result.track)}.`;
   }
+  if (result.action === 'reinterpret') return `Understood as "${result.command}".`;
   if (result.action === 'choose') {
     return 'Did you mean: ' + result.options.map((o, i) => `${i + 1}) ${who(o)}`).join(', ') + '? Say "option one", "two" or "three".';
   }
@@ -191,8 +193,19 @@ async function resolveSong(input, deps) {
   const llmOn = llm && llm.enabled && llm.enabled();
   const lyricPlayed = source === 'lyrics' && result.action === 'play';
   if (llmOn && !lyricPlayed && (!result || result.action !== 'play' || req.lyric)) {
-    const guesses = await llm.extract(input.query);
-    trace.llm = guesses;
+    const answer = llm.interpret ? await llm.interpret(input.query) : { kind: 'song', candidates: await llm.extract(input.query) };
+    trace.llm = answer;
+    // LLM step: "skip this one and keep the playlist going" is not a song. The model's
+    // short command is re-read by the rules parser; only an intent the rules know, and
+    // never another plain song search, is sent back for the app to carry out.
+    if (answer.kind === 'command' && !input.noReinterpret) {
+      const intent = extractIntent(answer.command);
+      if (intent && intent.type !== 'unknown' && !(intent.type === 'play_song' && intent.intent === 'PLAY_TRACK')) {
+        result = { action: 'reinterpret', command: answer.command, options: [], confidence: 0 };
+        source = 'llm';
+      }
+    }
+    const guesses = result && result.action === 'reinterpret' ? [] : (answer.candidates || []);
     const llmOptions = [];
     for (const g of guesses) {
       const gReq = parseSongRequest(g.artist ? `${g.title} by ${g.artist}` : g.title, {
@@ -208,21 +221,34 @@ async function resolveSong(input, deps) {
         continue;
       }
       trace.queries.push(...gTrace.queries.map((q) => ({ ...q, llm: true })));
-      if (r.decision.action === 'play' && (!result || req.lyric)) {
-        result = {
-          action: 'play',
-          track: formatTrack(r.decision.best),
-          alternatives: r.decision.alternatives.map(formatTrack),
-          confidence: r.decision.confidence
-        };
-        source = 'llm';
-        break;
+      if (r.decision.action === 'play' && (!result || result.action !== 'play' || req.lyric)) {
+        const t = formatTrack(r.decision.best);
+        // A lyric line: the model's guess plays only if its real lyrics have the words.
+        let ok = true;
+        if (req.lyric && lyricsOn) {
+          const v = await deps.lyrics.verify({ title: t.name, artist: t.artists[0] }, req.lyric).catch(() => null);
+          (trace.lyrics = trace.lyrics || []).push(`LLM ${t.name} — ${t.artists[0]}: ${v === true ? 'has the words' : v === false ? 'not in lyrics' : 'no lyrics'}`);
+          if (v === false) continue;
+          ok = v === true;
+        }
+        if (ok) {
+          result = {
+            action: 'play',
+            track: t,
+            alternatives: r.decision.alternatives.map(formatTrack),
+            confidence: r.decision.confidence
+          };
+          source = 'llm';
+          break;
+        }
+        llmOptions.push(t);
+        continue;
       }
       llmOptions.push(...(r.decision.options || []).map(formatTrack));
     }
-    if ((!result || result.action !== 'play') && llmOptions.length) {
-      const heuristicOptions = decision.action === 'choose' ? decision.options.map(formatTrack) : [];
-      const options = dedupeOptions([...heuristicOptions, ...llmOptions].sort((a, b) => b.score - a.score));
+    if ((!result || (result.action !== 'play' && result.action !== 'reinterpret')) && llmOptions.length) {
+      const prior = result && result.action === 'choose' ? result.options : decision.action === 'choose' && !req.lyric ? decision.options.map(formatTrack) : [];
+      const options = dedupeOptions([...llmOptions, ...prior]);
       result = { action: 'choose', options, confidence: options[0].score };
       source = 'llm';
     }

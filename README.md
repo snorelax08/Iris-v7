@@ -334,13 +334,17 @@ PORT=8888
 
 The current authentication implementation may also require a valid `TOKEN_ENCRYPTION_KEY`. Check `.env.example` and `backend/auth.js` for the exact format and required settings. Do not reuse or replace a production encryption key for local testing.
 
-Optional AI-assisted song resolution:
+Optional LLM fallback (off by default; only asked when the rules and song search fail):
 
 ```env
-ANTHROPIC_API_KEY=your_anthropic_api_key
-AKON_LLM_MODEL=claude-haiku-4-5
-AKON_LLM_TIMEOUT_MS=2500
+IRIS_LLM_PROVIDER=gemini          # none (default) | gemini | anthropic
+GEMINI_API_KEY=your_key           # free key from Google AI Studio; never commit it
+IRIS_LLM_MODEL=gemini-2.5-flash-lite
+IRIS_LLM_TIMEOUT_MS=2500
+IRIS_LLM_DAILY_MAX=200            # calls per day, keeps it inside the free tier
 ```
+
+Only the spoken request text is sent. On Gemini's free tier Google may use that text to improve its products. A Google AI Pro / Gemini app subscription does not include API access. Measure it before switching it on: `npm run eval:llm` (needs the key; see `docs/MANUAL_CHECKS.md`). An `ANTHROPIC_API_KEY` on its own still selects the Anthropic provider, as before.
 
 Optional lyrics check (Phase 6, free, no key; on by default):
 

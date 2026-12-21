@@ -441,7 +441,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (e) {}
   }
 
-  async function resolveAndPlay(query, alternatives, implicit, seq, commandId) {
+  async function resolveAndPlay(query, alternatives, implicit, seq, commandId, fromLlm) {
     nowPlayingEl.textContent = `Searching: ${query}...`;
 
     const searchStartedAt = Date.now();
@@ -457,7 +457,8 @@ document.addEventListener('DOMContentLoaded', () => {
         body: JSON.stringify({
           query,
           alternatives,
-          implicit
+          implicit,
+          noReinterpret: !!fromLlm
         })
       });
 
@@ -496,7 +497,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     analytics.capture("song_search_completed", {
       command_id: commandId,
-      outcome: ["play", "choose", "not_found"].includes(result.action)
+      outcome: ["play", "choose", "not_found", "reinterpret"].includes(result.action)
         ? result.action
         : "error",
       latency_ms: Date.now() - searchStartedAt,
@@ -516,6 +517,14 @@ document.addEventListener('DOMContentLoaded', () => {
     // Phase 6: show which picks LRCLIB confirmed have the words, so a miss can be traced.
     if (result.debug && result.debug.lyric) {
       dlog(`Lyrics "${result.debug.lyric}"${result.debug.lyricFrom ? ` (from ${result.debug.lyricFrom})` : ''} -> ${(result.debug.lyrics || []).join(' | ') || 'not checked'}`);
+    }
+
+    // LLM step: the request wasn't a song ("skip this one and keep the playlist going").
+    // The server's LLM gave a short command; run it through the normal rules path once.
+    if (result.action === 'reinterpret') {
+      dlog(`LLM read "${query}" as "${result.command}"`);
+      await handleCommand(result.command, `${query} (understood as "${result.command}")`, [], true);
+      return;
     }
 
     if (result.action === 'play') {
@@ -740,7 +749,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return outcome;
   }
 
-  async function handleCommand(command, fullTranscript, altCommands = []) {
+  async function handleCommand(command, fullTranscript, altCommands = [], fromLlm = false) {
     lastCommandEl.textContent = fullTranscript;
 
     const seq = ++commandSeq;
@@ -786,7 +795,8 @@ document.addEventListener('DOMContentLoaded', () => {
             alts,
             intent.implicit,
             seq,
-            commandId
+            commandId,
+            fromLlm
           );
 
           break;

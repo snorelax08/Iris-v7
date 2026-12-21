@@ -1,33 +1,101 @@
 'use strict';
 /**
- * OPTIONAL. Only active when ANTHROPIC_API_KEY is set.
+ * OPTIONAL LLM fallback. Off unless a provider is configured:
  *
- * The LLM never picks the track that plays. It only proposes {title, artist}
- * guesses for inputs the heuristics can't handle (lyric fragments, badly garbled
- * Hinglish). Every guess is then searched on Spotify and must pass the same
- * ranking, with a STRICTER play threshold (THRESHOLDS.playLlm). A hallucinated
- * song simply fails to match anything and falls through to "not found".
+ *   IRIS_LLM_PROVIDER=gemini     + GEMINI_API_KEY      (free tier, Google AI Studio key)
+ *   IRIS_LLM_PROVIDER=anthropic  + ANTHROPIC_API_KEY   (paid; also the old default when
+ *                                                        only ANTHROPIC_API_KEY is set)
+ *   IRIS_LLM_PROVIDER=none                              (default)
+ *
+ * The LLM never picks what plays and never controls playback directly. For a request
+ * the rules could not resolve it returns ONE JSON answer:
+ *   { kind: 'command'|'song'|'lyric'|'unknown', command: string|null,
+ *     candidates: [{ title, artist }] }
+ * - `command` is a short plain command ("next", "not this one", "play songs by X") that
+ *   the app re-reads with the normal rules parser, so only intents the rules already
+ *   know can come out of it;
+ * - `candidates` are searched on Spotify and must pass the stricter ranking gate (and,
+ *   for a lyric line, the LRCLIB lyric check) before anything plays.
+ *
+ * Only the spoken request text is sent. Keys are read from the environment and never
+ * logged. On the Gemini free tier Google may use the text to improve its products
+ * (accepted by the owner, 2026-12-21).
  */
 const axios = require('axios');
 
-const API_URL = 'https://api.anthropic.com/v1/messages';
-const MODEL = process.env.AKON_LLM_MODEL || 'claude-haiku-4-5';
-const TIMEOUT_MS = parseInt(process.env.AKON_LLM_TIMEOUT_MS || '2500', 10);
-
 const SYSTEM = [
-  'You convert a spoken request for a music player into Spotify search candidates.',
-  'Input may be English, Hindi, or Hinglish written in Latin script, may contain',
-  'speech-recognition errors, filler words, or a lyric fragment instead of a title.',
+  'You help a voice-controlled music player understand a spoken request that its rules could not.',
+  'Input may be English, Hindi or Hinglish in Latin script, with speech-recognition errors and filler words.',
   'Respond with ONLY a JSON object, no prose, no code fences:',
-  '{"kind":"title"|"lyric"|"unknown","candidates":[{"title":"...","artist":"..." or null}]}',
-  'Rules: at most 3 candidates, most likely first. Use the official title as it appears',
-  'on Spotify (romanized for Hindi songs). Include the original artist, never a cover.',
-  'If you do not recognize a real song, return an empty candidates array. Never invent songs.'
+  '{"kind":"command"|"song"|"lyric"|"unknown","command":string|null,"candidates":[{"title":string,"artist":string|null}]}',
+  'kind "command": the user wants a player action or a kind of music. Put ONE short English command in "command",',
+  'using only these forms: "pause", "resume", "next", "previous", "restart", "volume up", "volume down",',
+  '"volume <0-100>", "mute", "unmute", "shuffle on", "shuffle off", "repeat this song", "repeat this playlist",',
+  '"repeat off", "not this one", "play that again", "option one|two|three", "play songs by <artist>",',
+  '"play more songs by this artist", "play the album <album>", "play more songs like this",',
+  '"play <mood/genre/language/activity words> songs". Leave candidates empty.',
+  'kind "song": the user named a song (maybe misheard). kind "lyric": the user quoted words from a song.',
+  'For song/lyric put up to 3 real songs in candidates, most likely first, with the official title as on Spotify',
+  '(romanised for Hindi songs) and the original artist, never a cover. command null.',
+  'If unsure or you do not recognise a real song, use kind "unknown" with empty candidates. Never invent songs.'
 ].join(' ');
 
-function enabled() {
-  return !!process.env.ANTHROPIC_API_KEY;
+const KINDS = new Set(['command', 'song', 'lyric', 'unknown']);
+const EMPTY = Object.freeze({ kind: 'unknown', command: null, candidates: [] });
+
+function env(name, fallback) {
+  const v = process.env[name];
+  return v === undefined || v === '' ? fallback : v;
 }
+
+function providerName() {
+  const p = String(env('IRIS_LLM_PROVIDER', '')).toLowerCase();
+  if (p) return p;
+  return process.env.ANTHROPIC_API_KEY ? 'anthropic' : 'none'; // keeps the pre-Phase-7 behaviour
+}
+
+function enabled() {
+  const p = providerName();
+  if (p === 'gemini') return !!process.env.GEMINI_API_KEY;
+  if (p === 'anthropic') return !!process.env.ANTHROPIC_API_KEY;
+  return false;
+}
+
+const timeoutMs = () => parseInt(env('IRIS_LLM_TIMEOUT_MS', env('AKON_LLM_TIMEOUT_MS', '2500')), 10);
+
+// ---------------------------------------------------------------- providers (text in, text out)
+
+async function geminiCall(text, post) {
+  const model = env('IRIS_LLM_MODEL', 'gemini-2.5-flash-lite');
+  const generationConfig = { temperature: 0, maxOutputTokens: 256, responseMimeType: 'application/json' };
+  // Thinking adds seconds; a voice command can't wait. 2.5 models take a budget, 3.x a level.
+  if (/^gemini-2\.5/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  else if (/^gemini-3/.test(model)) generationConfig.thinkingConfig = { thinkingLevel: 'low' };
+  const res = await post(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    {
+      systemInstruction: { parts: [{ text: SYSTEM }] },
+      contents: [{ role: 'user', parts: [{ text }] }],
+      generationConfig
+    },
+    { headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY, 'content-type': 'application/json' }, timeout: timeoutMs() }
+  );
+  const c = res.data && res.data.candidates && res.data.candidates[0];
+  return ((c && c.content && c.content.parts) || []).map((p) => p.text || '').join('');
+}
+
+async function anthropicCall(text, post) {
+  const res = await post(
+    'https://api.anthropic.com/v1/messages',
+    { model: env('IRIS_LLM_MODEL', env('AKON_LLM_MODEL', 'claude-haiku-4-5')), max_tokens: 256, system: SYSTEM, messages: [{ role: 'user', content: text }] },
+    { headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, timeout: timeoutMs() }
+  );
+  return (res.data.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+}
+
+const PROVIDERS = { gemini: geminiCall, anthropic: anthropicCall };
+
+// ---------------------------------------------------------------- validation
 
 function parseJson(text) {
   const clean = String(text || '').replace(/```json|```/g, '').trim();
@@ -41,38 +109,69 @@ function parseJson(text) {
   }
 }
 
-/** Returns [{title, artist}] (possibly empty). Never throws. */
-async function llmExtract(utterance) {
-  if (!enabled()) return [];
+const str = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+
+/** Whatever the model said -> a safe, bounded answer. Unknown shapes become EMPTY. */
+function sanitize(raw) {
+  if (!raw || typeof raw !== 'object' || !KINDS.has(raw.kind)) return EMPTY;
+  const candidates = (Array.isArray(raw.candidates) ? raw.candidates : [])
+    .map((c) => c && { title: str(c.title, 100), artist: str(c.artist, 80) })
+    .filter((c) => c && c.title)
+    .slice(0, 3);
+  const command = raw.kind === 'command' ? str(raw.command, 80) : null;
+  if (raw.kind === 'command' && !command) return EMPTY;
+  return { kind: raw.kind, command, candidates: raw.kind === 'command' ? [] : candidates };
+}
+
+// ---------------------------------------------------------------- budget + cache
+
+const cache = new Map(); // utterance -> answer (bounded)
+const CACHE_MAX = 300;
+let day = '';
+let used = 0;
+
+function underBudget() {
+  const today = new Date().toISOString().slice(0, 10);
+  if (today !== day) { day = today; used = 0; }
+  return used < parseInt(env('IRIS_LLM_DAILY_MAX', '200'), 10);
+}
+
+/**
+ * interpret(utterance, deps?) -> { kind, command, candidates }. Never throws: any error,
+ * timeout, rate limit or exhausted budget gives { kind: 'unknown' } and the rules' answer stands.
+ * deps.post is injectable for tests (defaults to axios.post).
+ */
+async function interpret(utterance, deps = {}) {
+  if (!enabled()) return EMPTY;
+  const text = String(utterance || '').trim().slice(0, 300);
+  if (!text) return EMPTY;
+  const key = text.toLowerCase();
+  if (cache.has(key)) return cache.get(key);
+  if (!underBudget()) {
+    console.warn('[Iris:llm] daily budget reached; rules only until tomorrow');
+    return EMPTY;
+  }
+  used++;
+  const call = PROVIDERS[providerName()];
   try {
-    const res = await axios.post(
-      API_URL,
-      {
-        model: MODEL,
-        max_tokens: 200,
-        system: SYSTEM,
-        messages: [{ role: 'user', content: String(utterance).slice(0, 300) }]
-      },
-      {
-        headers: {
-          'x-api-key': process.env.ANTHROPIC_API_KEY,
-          'anthropic-version': '2023-06-01',
-          'content-type': 'application/json'
-        },
-        timeout: TIMEOUT_MS
-      }
-    );
-    const text = (res.data.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
-    const parsed = parseJson(text);
-    if (!parsed || !Array.isArray(parsed.candidates)) return [];
-    return parsed.candidates
-      .filter((c) => c && typeof c.title === 'string' && c.title.trim())
-      .slice(0, 3)
-      .map((c) => ({ title: c.title.trim(), artist: typeof c.artist === 'string' && c.artist.trim() ? c.artist.trim() : null }));
+    const answer = sanitize(parseJson(await call(text, deps.post || axios.post)));
+    if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
+    cache.set(key, answer);
+    return answer;
   } catch (err) {
-    console.warn('[Akon:llm] extraction skipped:', err.response ? err.response.status : err.message);
-    return [];
+    // Status and Google's/Anthropic's message only: never the request config (it holds the key).
+    const body = err.response && err.response.data && (err.response.data.error || err.response.data);
+    const msg = body && (body.message || (body.error && body.error.message));
+    console.warn('[Iris:llm] skipped:', err.response ? `${err.response.status} ${msg || ''}`.trim() : err.message);
+    return EMPTY;
   }
 }
 
-module.exports = { llmExtract, enabled };
+/** Song guesses only (the resolver's original interface). */
+async function llmExtract(utterance, deps) {
+  return (await interpret(utterance, deps)).candidates;
+}
+
+function _reset() { cache.clear(); used = 0; day = ''; }
+
+module.exports = { interpret, llmExtract, enabled, providerName, sanitize, _reset };
