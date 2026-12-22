@@ -350,6 +350,19 @@ const tick = () => new Promise((r) => setImmediate(r));
     ok(e.rec().running, 'recognizer not running again');
     eq(e.lastPhase().phase, 'idle', 'phase');
   });
+  await test('the debug log says why nothing is heard, once each until words arrive', async () => {
+    const e = makeEnv();
+    const count = (t) => e.logs.filter((l) => l.includes(t)).length;
+    for (let i = 0; i < 3; i++) {
+      e.rec().onspeechstart();
+      e.rec().onerror({ error: 'no-speech' });
+      e.rec().onerror({ error: 'network' });
+    }
+    eq([count('speech detected'), count('Recognizer: no-speech'), count('Recognizer error: network')], [1, 1, 1], 'log lines');
+    e.say('hello there');
+    e.rec().onerror({ error: 'network' });
+    eq(count('Recognizer error: network'), 2, 'logged again after words arrived');
+  });
   await test('not-allowed -> stays off, reason "blocked", no restart loop', async () => {
     const e = makeEnv();
     e.rec().onerror({ error: 'not-allowed' });

@@ -89,6 +89,7 @@ const VoiceControl = (() => {
   let everStarted = false;      // B6: a session has really started since start() (watchdog gate)
   let recovering = false;       // B6: automatic audio-capture retry in flight
   let missSuppressed = 0;
+  const noted = new Set();      // recognizer conditions already logged since words last arrived
 
   const dlog = (msg, level) => window.AkonDebug && window.AkonDebug.log(msg, level);
   const emit = (name, detail) => {
@@ -99,6 +100,9 @@ const VoiceControl = (() => {
     return Object.prototype.hasOwnProperty.call(f, key) ? !!f[key] : dflt;
   };
   const touch = () => { lastEventAt = Date.now(); };
+  // "Iris can't hear me" (2026-12-22) left no trace: these conditions were ignored or only in
+  // the console. Log each once until words arrive, so silence does not flood the debug panel.
+  const note = (msg, level) => { if (!noted.has(msg)) { noted.add(msg); dlog(msg, level); } };
 
   function setPhase(next, extra) {
     phase = next;
@@ -146,13 +150,16 @@ const VoiceControl = (() => {
         if (phase === 'off' && enabled) setPhase('idle');
       }
     };
-    recognition.onsoundstart = touch;
-    recognition.onspeechstart = touch;
+    recognition.onsoundstart = () => { touch(); note('Microphone: sound detected'); };
+    recognition.onspeechstart = () => { touch(); note('Microphone: speech detected, waiting for words'); };
 
     recognition.onerror = (event) => {
       touch();
       // "no-speech" and "aborted" are normal/expected in continuous mode — ignore quietly
-      if (event.error === 'no-speech' || event.error === 'aborted') return;
+      if (event.error === 'no-speech' || event.error === 'aborted') {
+        if (enabled) note(`Recognizer: ${event.error}`);
+        return;
+      }
       if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
         // Hands-free can't override a browser mic refusal. Stay off (no restart loop)
         // until the user allows the mic or presses "Turn on microphone".
@@ -183,6 +190,7 @@ const VoiceControl = (() => {
         return;
       }
       sessionHadError = true;
+      note(`Recognizer error: ${event.error}`, 'warn');
       console.warn('Speech recognition error:', event.error);
     };
 
@@ -456,6 +464,7 @@ const VoiceControl = (() => {
 
   function handleResult(event) {
     touch();
+    noted.clear();
     recovering = false; // results flowing = the recognizer is truly back
     for (let i = event.resultIndex; i < event.results.length; i++) {
       const res = event.results[i];
