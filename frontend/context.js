@@ -186,6 +186,18 @@
     }
   }
 
+  // One word after "Iris" that Chrome wrote down wrong. "Pause" came back as "pose", "response"
+  // and "i response" over music (real log, 2026-12-23) and played the song Pose. Only a bare
+  // guess at a title changes: "play pose" still plays Pose.
+  const SOUNDS_LIKE_PAUSE = /^(i )?(pose|paws|response|respon)$/;
+  const CONTROLS = ['pause', 'resume', 'next', 'previous', 'restart', 'mute', 'unmute'];
+  function misheard(intent, others) {
+    if (!intent || intent.type !== 'play_song' || !intent.implicit || intent.query.split(' ').length > 2) return intent;
+    const command = (others || []).find((o) => CONTROLS.includes(o.type));
+    const type = command ? command.type : SOUNDS_LIKE_PAUSE.test(intent.query) ? 'pause' : null;
+    return type ? Object.assign({}, command || { intent: 'PAUSE', confidence: 0.8 }, { type, misheard: intent.query }) : intent;
+  }
+
   // ---- Going back across Iris's own plays ----
   // Each Iris play starts a NEW Spotify context (the song's album, an artist, a
   // playlist), and Spotify's "previous" only moves inside the current context. So after
@@ -214,5 +226,5 @@
     return cur.uri === nowUri ? history[history.length - 2] : null;
   }
 
-  return { trackFromState, plan, answer, AWAIT_MS, remember, backTarget, HISTORY_MAX };
+  return { trackFromState, plan, answer, misheard, AWAIT_MS, remember, backTarget, HISTORY_MAX };
 });

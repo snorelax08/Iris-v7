@@ -15,6 +15,16 @@ module.exports = async function bugfixes(browser, h) {
 
   const scenarios = [
     async () => {
+      const { page, ctx, state } = await open();
+      await say(page, 'iris play believer');
+      await waitFor(async () => (await curUri(page)) === 'spotify:track:believer');
+      await waitFor(() => bodyHas(page, 'phase-idle'), 8000);
+      const before = state.resolves.length;
+      await say(page, 'irish pose');
+      check(await waitFor(() => page.evaluate(() => window.__player.state.paused)) && state.resolves.length === before, 'fix: "Iris, pause" heard as "irish pose" pauses and searches nothing');
+      await ctx.close();
+    },
+    async () => {
       const { page, ctx } = await open();
       await page.evaluate(() => { window.__player._play = () => {}; }); // accepted, never starts
       await say(page, 'iris play believer');

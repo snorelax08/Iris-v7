@@ -148,6 +148,24 @@ for (const [first, reply, want, snap] of dialogs) {
   }
 }
 
+// Real log 2026-12-23, music at 70%: "Iris, pause" arrived as "irish pose" three times and
+// played the song Pose. The second value is what Chrome offered as other readings.
+for (const [said, alts, want] of [
+  ['pose', ['response', 'respon'], 'pause'],
+  ['pose', ['i response'], 'pause'],
+  ['pose', ['i response', 'pause', 'paul'], 'pause'],
+  ['i response', [], 'pause'],
+  ['text', ['next'], 'next'],
+  ['play pose', ['pause'], 'play_song'],
+  ['kesariya', ['kesari', 'kesariya song'], 'play_song'],
+  ['tum hi ho', ['stop'], 'play_song'],
+  ['volume 70', ['pause'], 'volume_set']
+]) {
+  const got = C.misheard(extractIntent(said), alts.map(extractIntent)).type;
+  if (got !== want) fails++;
+  console.log(`${got === want ? 'PASS' : 'FAIL'}  misheard: "${said}" [${alts.join(', ')}] -> ${got}`);
+}
+
 const rate = datasetOk / dataset;
 console.log(`\nDataset context + clarify rows resolved with fixtures: ${datasetOk}/${dataset} (${Math.round(rate * 100)}%; Phase 4 exit needs 85%)`);
 if (rate < 0.85) fails++;
