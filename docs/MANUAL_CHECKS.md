@@ -174,3 +174,4 @@ Needs a real Spotify Premium account, a microphone and a computer with a graphic
 | 10 | Log out button | Music stops, "Connect Spotify" shows; signing in again works |
 | 11 | The same on a phone | Eye on top, words and controls below, nothing cut off |
 | 12 | Leave it playing for 10 minutes, then say "Iris, pause" | Music never stutters, the fan stays reasonable, and Iris still hears you |
+| 13 | Music at 70% on speakers, say "Iris, pause" five times, playing again in between | Iris hears at least four. Debug info says "Microphone: echo cancelling on" and few "Recognizer stalled" lines |

@@ -12,6 +12,7 @@
     // Voice (voice.js / app.js)
     fuzzyWake: true,    // B2: accept close mishearings of "Iris" on the first 1-3 words
     nearMiss: true,     // B3: show a dim "Almost heard: ..." line under the eye
+    echoCancel: true,   // take the browser's own music out of the microphone (Chrome 135+)
     duck: true,         // B7: lower music to 25% while Iris listens, then restore
     coldStart: true,    // B11: retry /auth/status and say "Waking the server..."
 

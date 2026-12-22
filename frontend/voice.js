@@ -89,6 +89,9 @@ const VoiceControl = (() => {
   let everStarted = false;      // B6: a session has really started since start() (watchdog gate)
   let recovering = false;       // B6: automatic audio-capture retry in flight
   let missSuppressed = 0;
+  let mic = null;               // our own microphone track, with the music filtered out
+  let micAsk = 0;               // newest openMic() call
+  let micRefused = false;       // the recognizer would not take our track: use its own microphone
   let restartFails = 0;         // start() refusals in a row
   let build = null;             // makes a fresh recognizer (set by init)
   const noted = new Set();      // recognizer conditions already logged since words last arrived
@@ -164,6 +167,14 @@ const VoiceControl = (() => {
           return;
         }
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          if (mic && mic.readyState === 'live') {
+            // We hold the microphone, so it isn't blocked: this browser refuses our track.
+            // onend starts the next session on the recognizer's own microphone.
+            micRefused = true;
+            closeMic();
+            dlog(`Recognizer refused the echo-cancelled microphone (${event.error}); using its own`, 'warn');
+            return;
+          }
           // Hands-free can't override a browser mic refusal. Stay off (no restart loop)
           // until the user allows the mic or presses "Turn on microphone".
           enabled = false;
@@ -181,6 +192,7 @@ const VoiceControl = (() => {
           enabled = false;
           blocked = true;
           clearTimers();
+          closeMic();
           captureFails++;
           const wait = Math.min(1000 * Math.pow(2, captureFails - 1), 30000);
           dlog(`Microphone unavailable (audio-capture) — retrying in ${Math.round(wait / 1000)}s`, 'warn');
@@ -222,6 +234,40 @@ const VoiceControl = (() => {
     return true;
   }
 
+  // The recognizer's own microphone has no echo cancelling: with music at 70% it heard one endless
+  // sound and returned no words for minutes (real log, 2026-12-22). Chrome 135+ accepts a track in
+  // start(), and echo cancelling takes the browser's own playback out of it. Older browsers ignore
+  // the argument; without a track the recognizer opens the microphone itself, as before.
+  function openMic() {
+    const md = window.navigator && window.navigator.mediaDevices;
+    if (micRefused || !flag('echoCancel', true) || !md || !md.getUserMedia) return null;
+    if (mic && mic.readyState === 'live') return null;
+    const ask = ++micAsk;
+    return md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then((stream) => {
+      const track = stream.getAudioTracks()[0];
+      if (ask !== micAsk || !enabled) { track.stop(); return false; } // muted or asked again meanwhile
+      mic = track;
+      const on = !track.getSettings || track.getSettings().echoCancellation;
+      dlog(`Microphone: echo cancelling ${on ? 'on' : 'not available on this device'}`);
+      return true;
+    }, (err) => {
+      // The recognizer reports a blocked or missing microphone itself, with the right message.
+      dlog(`Microphone: no echo cancelling (${err.name})`, 'warn');
+      return ask === micAsk;
+    });
+  }
+
+  function closeMic() {
+    micAsk++;
+    if (mic) mic.stop();
+    mic = null;
+  }
+
+  function startSession() {
+    if (mic && mic.readyState === 'live') recognition.start(mic);
+    else recognition.start();
+  }
+
   // Chrome can leave a recognizer stuck: abort() never ends it and start() refuses for good.
   // Retrying the same one left Iris deaf until a reload, so drop it and make another.
   function replaceRecognizer() {
@@ -237,10 +283,15 @@ const VoiceControl = (() => {
 
   function scheduleRestart() {
     clearTimeout(restartTimer);
-    restartTimer = setTimeout(() => {
+    restartTimer = setTimeout(async () => {
       if (!enabled || running) return;
+      // The track ends when the device goes away (unplugged, Bluetooth): get another one.
+      if (mic && mic.readyState !== 'live') {
+        const ask = openMic();
+        if (ask && !(await ask)) return;
+      }
       try {
-        recognition.start();
+        startSession();
         restartFails = 0;
       } catch (e) {
         // B6: InvalidStateError while we believe the recognizer is NOT running means a
@@ -660,12 +711,17 @@ const VoiceControl = (() => {
     clearTimeout(restartTimer);
     clearTimeout(recoverTimer);
     touch();
-    try {
-      recognition.start();
-    } catch (e) {
-      // Already started is fine. Anything else (or a half-closed session): retry shortly.
-      if (!(e && e.name === 'InvalidStateError' && running)) scheduleRestart();
-    }
+    const begin = () => {
+      try {
+        startSession();
+      } catch (e) {
+        // Already started is fine. Anything else (or a half-closed session): retry shortly.
+        if (!(e && e.name === 'InvalidStateError' && running)) scheduleRestart();
+      }
+    };
+    const ask = openMic();
+    if (ask) ask.then((ok) => { if (ok && enabled) begin(); });
+    else begin();
     startWatchdog();
     if (!quiet) setPhase('idle');
     return true;
@@ -683,6 +739,7 @@ const VoiceControl = (() => {
     clearTimers();
     clearTimeout(recoverTimer);
     stopWatchdog();
+    closeMic(); // muted means the browser's microphone light goes off
     windowUntil = 0;
     pending = null;
     wakeIdx = -1;
