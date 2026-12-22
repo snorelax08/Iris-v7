@@ -143,6 +143,18 @@ module.exports = async function page(browser, h) {
       check(await waitFor(async () => /play str/.test(await text(p, '#ambientText'))), 'page: and shows your words while you speak');
       await ctx.close();
     },
+    // ---- sizing the words must not slow the page down while you speak
+    async () => {
+      const { page: p, ctx } = await open({ viewport: { width: 1440, height: 900 } });
+      const cdp = await ctx.newCDPSession(p);
+      await cdp.send('Performance.enable');
+      const layouts = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'LayoutCount').value;
+      const before = await layouts();
+      await say(p, 'iris play tum hi ho by arijit singh', { step: 150, noFinal: true });
+      const n = (await layouts()) - before;
+      check(n < 250, `page: few layouts while you speak eight words (${n})`);
+      await ctx.close();
+    },
     // ---- the 2D eye takes over
     async () => {
       const { page: p, ctx, state } = await open({ init: ["localStorage.setItem('iris.flags', '{\"eye3d\":false}')"] });

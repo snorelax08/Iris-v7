@@ -278,10 +278,11 @@ function frame(now) {
   requestAnimationFrame(frame);
   if (document.hidden || !colours || !goal.R) return;
   const { mode, hasSong, playing, shut } = state;
-  const settled = mode === 'idle' && held === null && cur.wave > 8 && Math.abs(cur.R - goal.R) < 1 && now < blinkAt - 60;
-  if (settled && now - drawn < 30 && (window.IRIS_FLAGS || {}).eyeThrottle !== false) return; // ~30 fps at rest
+  // Also while listening: 60 full-page frames a second would compete with the speech recognizer.
+  const settled = held === null && cur.wave > 8 && Math.abs(cur.R - goal.R) < 1 && now < blinkAt - 60;
+  if (settled && now - drawn < 30 && (window.IRIS_FLAGS || {}).eyeThrottle !== false) return; // ~30 fps unless it is moving
   // Weak graphics card: draw fewer pixels instead of dropping frames.
-  if (!settled && now - drawn > 45 && now - drawn < 400) {
+  if (now - drawn > 45 && now - drawn < 400) {
     if (++slow > 20 && scale > 0.5) { scale *= 0.75; slow = 0; resize(); }
   } else if (slow) slow -= 0.5;
   const dt = Math.min(0.05, (now - last) / 1000);

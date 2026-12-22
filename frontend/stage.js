@@ -219,6 +219,10 @@
     Eye.resize();
   }
   // Short names stretch wide, long names condense and take more lines.
+  // Every try below makes the browser lay the words out again. Measured 2026-12-22: that took a
+  // quarter of the page's time while someone spoke, so results arrived late. Hence: no work when
+  // nothing changed, fewer tries while you speak, and no line balancing while measuring.
+  let fitted = '';
   function fit(top) {
     const el = $('big');
     const col = $('col');
@@ -228,21 +232,27 @@
     const foot = window.innerHeight - col.getBoundingClientRect().bottom;
     const maxH = Math.max(44, window.innerHeight - top - others - foot);
     const cap = Math.min(window.innerWidth < 760 ? 120 : 250, maxH * 0.98);
+    const live = isLive();
+    const key = [el.textContent, box, Math.round(maxH), Math.round(cap), live].join('|');
+    if (key === fitted) return;
+    fitted = key;
+    el.style.textWrap = 'wrap';
     let best = [0, 28, 75];
-    for (const wide of [125, 112, 100, 88, 75]) {
+    for (const wide of live ? [100, 75] : [125, 112, 100, 88, 75]) {
       el.style.fontStretch = `${wide}%`;
       let lo = 26;
       let hi = Math.max(27, cap);
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < (live ? 6 : 8); i++) {
         const m = (lo + hi) / 2;
         el.style.fontSize = `${m}px`;
         if (el.scrollWidth <= box + 1 && el.offsetHeight <= maxH) lo = m; else hi = m;
       }
-      const score = lo * Math.pow(wide, isLive() ? 0.3 : 0.62);
+      const score = lo * Math.pow(wide, live ? 0.3 : 0.62);
       if (score > best[0]) best = [score, lo, wide];
     }
     el.style.fontSize = `${best[1]}px`;
     el.style.fontStretch = `${best[2]}%`;
+    el.style.textWrap = '';
   }
   feature('layout', () => {
     window.addEventListener('resize', layout);
@@ -252,7 +262,7 @@
       [...$('col').children].forEach((el) => { if (el.id !== 'big' && !el.classList.contains('sr-only')) ro.observe(el); });
     }
     if (document.fonts) {
-      Promise.all([125, 75].map((w) => document.fonts.load(`700 ${w}% 80px "Anek Latin"`))).then(layout).catch(() => {});
+      Promise.all([125, 75].map((w) => document.fonts.load(`700 ${w}% 80px "Anek Latin"`))).then(() => { fitted = ''; layout(); }).catch(() => {});
     }
   });
   feature('words', () => {
