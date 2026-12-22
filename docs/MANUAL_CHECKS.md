@@ -173,4 +173,4 @@ Needs a real Spotify Premium account, a microphone and a computer with a graphic
 | 9 | Full-screen button, wait 3 s, then tap | Eye fills the screen with the song name, cursor hides, tap leaves |
 | 10 | Log out button | Music stops, "Connect Spotify" shows; signing in again works |
 | 11 | The same on a phone | Eye on top, words and controls below, nothing cut off |
-| 12 | Leave it playing for 10 minutes | Music never stutters, the fan stays reasonable |
+| 12 | Leave it playing for 10 minutes, then say "Iris, pause" | Music never stutters, the fan stays reasonable, and Iris still hears you |

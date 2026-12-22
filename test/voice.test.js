@@ -391,6 +391,28 @@ const tick = () => new Promise((r) => setImmediate(r));
     e.say('iris play believer'); await tick();
     eq(e.commands, ['play believer'], 'commands after watchdog');
   });
+  await test('a recognizer stuck for good is replaced, and Iris hears again', async () => {
+    const e = makeEnv();
+    const stuck = e.rec();
+    stuck.abort = () => { e.stats.abort++; };   // never ends: no onend, and start() keeps throwing
+    e.advance(60000); e.advance(1000);
+    ok(e.rec() !== stuck, 'still using the stuck recognizer');
+    ok(e.rec().running, 'the new recognizer is not running');
+    e.say('iris play believer'); await tick();
+    eq(e.commands, ['play believer'], 'commands');
+    const starts = e.stats.start;
+    stuck.onend && stuck.onend();               // a late event from the old one must change nothing
+    e.advance(1000);
+    eq(e.stats.start, starts, 'restarts caused by the old recognizer');
+  });
+  await test('start() that keeps failing after a session ends -> a new recognizer', async () => {
+    const e = makeEnv();
+    const stuck = e.rec();
+    stuck.start = () => { const err = new Error('x'); err.name = 'InvalidStateError'; throw err; };
+    stuck.abort();
+    e.advance(10000);
+    ok(e.rec() !== stuck && e.rec().running, 'not replaced');
+  });
   await test('manual mute stops everything (no watchdog restarts while muted)', async () => {
     const e = makeEnv();
     e.VC.stop();

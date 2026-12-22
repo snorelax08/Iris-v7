@@ -89,6 +89,8 @@ const VoiceControl = (() => {
   let everStarted = false;      // B6: a session has really started since start() (watchdog gate)
   let recovering = false;       // B6: automatic audio-capture retry in flight
   let missSuppressed = 0;
+  let restartFails = 0;         // start() refusals in a row
+  let build = null;             // makes a fresh recognizer (set by init)
   const noted = new Set();      // recognizer conditions already logged since words last arrived
 
   const dlog = (msg, level) => window.AkonDebug && window.AkonDebug.log(msg, level);
@@ -119,102 +121,118 @@ const VoiceControl = (() => {
       return false;
     }
 
-    recognition = new SpeechRecognition();
-    recognition.continuous = true;
-    // Interim results let the wake word switch the UI to "listening" immediately,
-    // instead of only after the whole sentence has been finalized.
-    recognition.interimResults = true;
-    recognition.lang = LANG;
-    recognition.maxAlternatives = 4; // alternates are fed to the resolver as extra readings
+    build = () => {
+      recognition = new SpeechRecognition();
+      recognition.continuous = true;
+      // Interim results let the wake word switch the UI to "listening" immediately,
+      // instead of only after the whole sentence has been finalized.
+      recognition.interimResults = true;
+      recognition.lang = LANG;
+      recognition.maxAlternatives = 4; // alternates are fed to the resolver as extra readings
 
-    recognition.onresult = handleResult;
+      recognition.onresult = handleResult;
 
-    recognition.onstart = () => {
-      sessionHadError = false;
-      running = true;
-      everStarted = true;
-      touch();
+      recognition.onstart = () => {
+        sessionHadError = false;
+        running = true;
+        everStarted = true;
+        touch();
+      };
+
+      // B6: audio actually flowing = the mic works again; clear a "No microphone found" state.
+      recognition.onaudiostart = () => {
+        touch();
+        // Ignore a late audiostart from a session that already failed (seen in the smoke
+        // harness: it arrived after audio-capture and cancelled the recovery).
+        if (!enabled) return;
+        recovering = false;
+        if (captureFails) {
+          captureFails = 0;
+          blocked = false;
+          dlog('Microphone available again');
+          if (phase === 'off' && enabled) setPhase('idle');
+        }
+      };
+      recognition.onsoundstart = () => { touch(); note('Microphone: sound detected'); };
+      recognition.onspeechstart = () => { touch(); note('Microphone: speech detected, waiting for words'); };
+
+      recognition.onerror = (event) => {
+        touch();
+        // "no-speech" and "aborted" are normal/expected in continuous mode — ignore quietly
+        if (event.error === 'no-speech' || event.error === 'aborted') {
+          if (enabled) note(`Recognizer: ${event.error}`);
+          return;
+        }
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          // Hands-free can't override a browser mic refusal. Stay off (no restart loop)
+          // until the user allows the mic or presses "Turn on microphone".
+          enabled = false;
+          blocked = true;
+          clearTimers();
+          clearTimeout(recoverTimer);
+          stopWatchdog();
+          dlog(`Microphone unavailable (${event.error})`, 'warn');
+          setPhase('off', { reason: 'blocked' });
+          return;
+        }
+        if (event.error === 'audio-capture') {
+          // B6: one capture glitch (device switch, Bluetooth reconnect) used to turn the mic
+          // off for good. Show "No microphone found", but keep retrying with backoff.
+          enabled = false;
+          blocked = true;
+          clearTimers();
+          captureFails++;
+          const wait = Math.min(1000 * Math.pow(2, captureFails - 1), 30000);
+          dlog(`Microphone unavailable (audio-capture) — retrying in ${Math.round(wait / 1000)}s`, 'warn');
+          setPhase('off', { reason: 'no-mic' });
+          clearTimeout(recoverTimer);
+          recoverTimer = setTimeout(() => {
+            if (enabled) return; // already running again (mute and permission denial clear this timer)
+            startRecognizer(true);
+          }, wait);
+          return;
+        }
+        sessionHadError = true;
+        note(`Recognizer error: ${event.error}`, 'warn');
+        console.warn('Speech recognition error:', event.error);
+      };
+
+      // Browsers end recognition sessions on silence, on errors and after a time limit.
+      // Restart so listening is continuous; back off if sessions keep failing (e.g. offline).
+      recognition.onend = () => {
+        running = false;
+        touch();
+        // An utterance we were waiting on ended without a final result: use its last interim
+        // text — but only if it carries a command. A bare wake word left over from a window
+        // that already lapsed must not re-open listening (v5 replayed it).
+        if (enabled && pending) {
+          const p = pending;
+          pending = null;
+          const r = interpret(p.text, awake());
+          if (r && r.command) handleFinal([p.text], p.idx);
+        }
+        wakeIdx = -1; // result indices restart with every session
+        if (!enabled) return;
+        restartDelay = sessionHadError ? Math.min(Math.max(500, restartDelay * 2), 8000) : MIN_RESTART_MS;
+        scheduleRestart();
+      };
     };
-
-    // B6: audio actually flowing = the mic works again; clear a "No microphone found" state.
-    recognition.onaudiostart = () => {
-      touch();
-      // Ignore a late audiostart from a session that already failed (seen in the smoke
-      // harness: it arrived after audio-capture and cancelled the recovery).
-      if (!enabled) return;
-      recovering = false;
-      if (captureFails) {
-        captureFails = 0;
-        blocked = false;
-        dlog('Microphone available again');
-        if (phase === 'off' && enabled) setPhase('idle');
-      }
-    };
-    recognition.onsoundstart = () => { touch(); note('Microphone: sound detected'); };
-    recognition.onspeechstart = () => { touch(); note('Microphone: speech detected, waiting for words'); };
-
-    recognition.onerror = (event) => {
-      touch();
-      // "no-speech" and "aborted" are normal/expected in continuous mode — ignore quietly
-      if (event.error === 'no-speech' || event.error === 'aborted') {
-        if (enabled) note(`Recognizer: ${event.error}`);
-        return;
-      }
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        // Hands-free can't override a browser mic refusal. Stay off (no restart loop)
-        // until the user allows the mic or presses "Turn on microphone".
-        enabled = false;
-        blocked = true;
-        clearTimers();
-        clearTimeout(recoverTimer);
-        stopWatchdog();
-        dlog(`Microphone unavailable (${event.error})`, 'warn');
-        setPhase('off', { reason: 'blocked' });
-        return;
-      }
-      if (event.error === 'audio-capture') {
-        // B6: one capture glitch (device switch, Bluetooth reconnect) used to turn the mic
-        // off for good. Show "No microphone found", but keep retrying with backoff.
-        enabled = false;
-        blocked = true;
-        clearTimers();
-        captureFails++;
-        const wait = Math.min(1000 * Math.pow(2, captureFails - 1), 30000);
-        dlog(`Microphone unavailable (audio-capture) — retrying in ${Math.round(wait / 1000)}s`, 'warn');
-        setPhase('off', { reason: 'no-mic' });
-        clearTimeout(recoverTimer);
-        recoverTimer = setTimeout(() => {
-          if (enabled) return; // already running again (mute and permission denial clear this timer)
-          startRecognizer(true);
-        }, wait);
-        return;
-      }
-      sessionHadError = true;
-      note(`Recognizer error: ${event.error}`, 'warn');
-      console.warn('Speech recognition error:', event.error);
-    };
-
-    // Browsers end recognition sessions on silence, on errors and after a time limit.
-    // Restart so listening is continuous; back off if sessions keep failing (e.g. offline).
-    recognition.onend = () => {
-      running = false;
-      touch();
-      // An utterance we were waiting on ended without a final result: use its last interim
-      // text — but only if it carries a command. A bare wake word left over from a window
-      // that already lapsed must not re-open listening (v5 replayed it).
-      if (enabled && pending) {
-        const p = pending;
-        pending = null;
-        const r = interpret(p.text, awake());
-        if (r && r.command) handleFinal([p.text], p.idx);
-      }
-      wakeIdx = -1; // result indices restart with every session
-      if (!enabled) return;
-      restartDelay = sessionHadError ? Math.min(Math.max(500, restartDelay * 2), 8000) : MIN_RESTART_MS;
-      scheduleRestart();
-    };
+    build();
 
     return true;
+  }
+
+  // Chrome can leave a recognizer stuck: abort() never ends it and start() refuses for good.
+  // Retrying the same one left Iris deaf until a reload, so drop it and make another.
+  function replaceRecognizer() {
+    const old = recognition;
+    ['onresult', 'onstart', 'onaudiostart', 'onsoundstart', 'onspeechstart', 'onerror', 'onend'].forEach((k) => { old[k] = null; });
+    try { old.abort(); } catch (e) { /* ignore */ }
+    running = false;
+    pending = null;
+    wakeIdx = -1;
+    restartFails = 0;
+    build();
   }
 
   function scheduleRestart() {
@@ -223,12 +241,14 @@ const VoiceControl = (() => {
       if (!enabled || running) return;
       try {
         recognition.start();
+        restartFails = 0;
       } catch (e) {
         // B6: InvalidStateError while we believe the recognizer is NOT running means a
         // session is half-closed; retry with backoff instead of swallowing it (v5 gave up).
         if (e && e.name === 'InvalidStateError' && running) return;
         restartDelay = Math.min(Math.max(500, restartDelay * 2), 8000);
         dlog(`Recognizer restart failed (${(e && e.name) || 'error'}) — retrying in ${restartDelay} ms`, 'warn');
+        if (++restartFails >= 3) replaceRecognizer();
         scheduleRestart();
       }
     }, Math.max(MIN_RESTART_MS, restartDelay));
@@ -244,8 +264,7 @@ const VoiceControl = (() => {
       if (everStarted && Date.now() - lastEventAt > STALL_MS) {
         dlog('Recognizer stalled (no events) — restarting it', 'warn');
         touch();
-        running = false;
-        try { recognition.abort(); } catch (e) { /* ignore */ }
+        replaceRecognizer();
         restartDelay = MIN_RESTART_MS;
         scheduleRestart();
       }
