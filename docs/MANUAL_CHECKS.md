@@ -7,15 +7,15 @@ Use desktop Chrome, music speakers on, normal room noise. Open the Diagnostics d
 
 | # | Do this | Pass when |
 |---|---|---|
-| 1 | With nothing playing, say "Iris". Wait 2 seconds, then say "play Believer". | The eye blooms amber on "Iris", stays listening through the pause (no "Closing the utterance" line in the log before you speak), then Believer plays. |
+| 1 | With nothing playing, say "Iris". Wait 2 seconds, then say "play Believer". | The eye opens wide on "Iris", stays listening through the pause (no "Closing the utterance" line in the log before you speak), then Believer plays. |
 | 2 | Say "Iris iris". | Listening opens and **no song plays**; the log shows `listening for a command`, not a search for "iris". Then say "play Iris" — The Goo Goo Dolls' Iris plays. |
 | 3 | While music plays at a normal level, say "Iris, pause". | The music dips to about a quarter as soon as you say "Iris", then playback pauses; the log shows "Lowered music" then "Restored music". Say "Iris, resume". |
 | 4 | Say "Iris, next", then "Iris, volume up". | The track skips; the volume goes up from the level you had before the dip (not from 25%). |
-| 5 | Press "Start listening" (or tap the eye, or press L). Say "play Kesariya" with no wake word. | It plays. The button reads "Listening… (tap to cancel)" while open; tapping again cancels. |
+| 5 | Press "Start listening" (or tap the eye, or press L). Say "play Kesariya" with no wake word. | It plays. The button is filled in and says "Listening… (tap to cancel)" when you hover; tapping again cancels. |
 | 6 | Press "Mute microphone", say "Iris, pause", then press "Turn on microphone" and say it again. | Nothing happens while muted (pill "Muted"); after unmuting the pause works. |
 | 7 | Hide the tab (switch tabs) for a full minute while music plays, come back, say "Iris, next". | Music kept playing at full volume while hidden; the command works on return without a reload. |
-| 8 | Say "Iris, play Stronger" (an ambiguous title). | "Did you mean" cards appear under the controls (all three options if Iris asks, or the runners-up if it picked one). Tapping a card plays that song; saying "Iris, option two" does the same. |
-| 9 | Click the moon icon (ambient mode). Leave the mouse still for 3 s, then press Esc. | Only the wordmark, the eye and the ring remain, the cursor hides, the screen does not sleep; Esc (or any tap) brings everything back. |
+| 8 | Say "Iris, play Stronger" (an ambiguous title). | "Which one?" appears with all three options if Iris asks, or a "Not it?" line with the runners-up if it picked one. Tapping one plays that song; saying "Iris, option two" does the same. |
+| 9 | Click the full-screen icon. Leave the mouse still for 3 s, then press Esc. | Only the eye and the song name remain, the cursor hides, the screen does not sleep; Esc (or any tap) brings everything back. |
 | 10 | Leave the page open for over an hour, then say "Iris, play Believer". | It plays; if the token had expired the log shows "Access token refreshed after 401 — retrying". |
 
 Also worth a glance: unplug or switch the microphone while idle. The pill should show
@@ -155,3 +155,22 @@ Restart the server and reload the page first.
 | 5 | Play a song, play another, then next, previous, previous | Ends on the first song |
 | 6 | Reload, then "Iris, option two" | Says there is nothing to pick from |
 | 7 | Restart the server with the page open, then "Iris, play Believer" | Says you're signed out; reload shows Connect Spotify |
+
+## Wide awake (new design, 2026-12-22)
+
+Needs a real Spotify Premium account, a microphone and a computer with a graphics card. Not run yet.
+
+| # | Do this | Expect |
+|---|---|---|
+| 1 | Open the page signed in, wait | A 3D eye, moving smoothly, following the pointer. "Say “Iris”" beside it |
+| 2 | "Iris, play Believer" | Eye opens wide, your words appear big, then a blink, the page takes the cover's colours, "Believer" is big |
+| 3 | Play a song with a very long name | The whole name fits beside the eye |
+| 4 | Next, previous (buttons and voice) | A blink per song; skipping quickly ends on the song that is playing |
+| 5 | Drag the progress bar and let go | The song continues from there |
+| 6 | Shuffle button, then "Iris, shuffle off" | The dot appears, then goes away |
+| 7 | "Iris, play Stronger" | "Which one?" with options; voice "option two" and tapping both work |
+| 8 | Microphone button | The eye shuts; pressing again opens it |
+| 9 | Full-screen button, wait 3 s, then tap | Eye fills the screen with the song name, cursor hides, tap leaves |
+| 10 | Log out button | Music stops, "Connect Spotify" shows; signing in again works |
+| 11 | The same on a phone | Eye on top, words and controls below, nothing cut off |
+| 12 | Leave it playing for 10 minutes | Music never stutters, the fan stays reasonable |

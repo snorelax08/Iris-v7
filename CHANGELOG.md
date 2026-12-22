@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — new design "Wide awake" (2026-12-22)
+
+No new packages, keys or scopes. Backend, voice, parser and search are untouched. Tested offline with fakes; `docs/MANUAL_CHECKS.md` ("Wide awake") still needs a real account, microphone and graphics card.
+
+- A 3D eye fills the page (`eye.js`, WebGL2, no library). It blinks between songs, opens wide to listen, looks at the options, half shuts on pause and shuts with the microphone. The 2D eye stays as the fallback.
+- The page takes its colours from the album cover (`palette.js`).
+- The song name is the biggest thing on the page and fits any length (`fit()` in `stage.js`). Your words appear there while you speak.
+- New buttons: shuffle, log out, and a progress bar you can drag. New `SpotifyController.seek(ms)`; `restart()` now uses it.
+- The listen, microphone, full screen, help and log out buttons are icons in the top bar. Recent commands and example phrases moved into the help drawer. The volume slider is behind the speaker button on phones.
+- New icon and favicon ("Sound iris"). Anek Latin font, served from `frontend/fonts/` (SIL Open Font License). Spotify logo that links to the song.
+- Removed: `style.css`, `polish.css`, the progress ring and its `arc` flag, the glass dock.
+- Tests: new `test/palette.test.js` and `test/smoke/page.js`; `npm run smoke -- page` runs one smoke file. Four older smoke checks changed because the page did: "app visible" looks at the microphone button, "eye square" measures the tappable eye, and "iris is drawn" reads a real screenshot.
+
 ## Unreleased — small bug pass (2026-12-22)
 
 No new dependencies or scopes. Tested offline with fakes; the voice table in `docs/MANUAL_CHECKS.md` ("Small bug pass") still needs a real mic and account.
