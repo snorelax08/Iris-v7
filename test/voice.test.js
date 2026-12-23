@@ -601,6 +601,36 @@ const tick = () => new Promise((r) => setImmediate(r));
     for (let i = 0; i < 6; i++) { e.main()._end(); e.advance(6000); await tick(); }
     ok(e.ear() && e.ear() !== first, 'one session for 36 s');
   });
+  await test('ordinary talk: "... by vision iris" for a moment does not wake; "add iris" does', async () => {
+    const e = await both();
+    for (const t of ['blood screening kit marketed by', 'blood screening kit marketed by vision iris', 'blood screening kit marketed by vision rx private']) { e.hear(e.main(), t, false); e.advance(250); }
+    e.hear(e.main(), 'land screening kit marketed by vision rx private limited'); await tick(); e.advance(3000); await tick();
+    eq([e.wakes(), e.commands], [0, []], 'wakes, commands');
+    e.hear(e.main(), 'add iris', false); eq(e.wakes(), 1, '"add iris"');
+  });
+  await test('ordinary talk: the Hindi recognizer sends "Irish" as a result of its own -> no wake, nothing runs', async () => {
+    const e = await both();
+    e.hear(e.main(), 'she is from paris but her family', false);
+    const r = e.ear();
+    r._emit(0, ['शी इस फ्रॉम पेरिस बट हेर फैमिली इस'], false); r._emit(1, ['आइरिश'], false);
+    e.advance(300); e.hear(e.main(), 'she is from paris but her family is irish'); await tick(); e.advance(4000); await tick();
+    eq([e.wakes(), e.commands], [0, []], 'wakes, commands');
+  });
+  await test('the Hindi recognizer wakes during a sentence on-device -> that sentence is not the command, the next one is', async () => {
+    const e = await both();
+    e.hear(e.main(), 'she is from paris', false); e.hear(e.ear(), 'आइरिस', false); e.advance(300);
+    e.hear(e.main(), 'she is from paris but her family is tired'); await tick(); e.advance(3000); await tick();
+    eq(e.commands, [], 'ran the talk');
+    eq(e.lastPhase().phase, 'idle', 'phase');
+    e.advance(2000); e.hear(e.ear(), 'आइरिस', false); e.hear(e.main(), 'add', false); e.hear(e.main(), 'add'); e.advance(1500);
+    e.hear(e.main(), 'pause'); await tick();
+    eq(e.commands, ['pause'], 'the real one');
+  });
+  await test('the log says which words woke her', async () => {
+    const e = await both();
+    e.hear(e.main(), 'a iris', false);
+    ok(e.logs.some((l) => l.includes('Woke on "a iris"')), 'not logged');
+  });
   await test('real voice, second replay: "Iris" written as something else, or lost', async () => {
     for (const [device, hindi, want] of [
       ['rs pause pause', null, 'pause'],

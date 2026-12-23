@@ -9,7 +9,7 @@
 const IrisHindi = (() => {
   // English words and names a command uses, and Hindi ones that letter by letter miss the usual spelling.
   const WORDS = {
-    'इरिस': 'iris', 'आइरिस': 'iris', 'आयरिस': 'iris', 'आईरिस': 'iris', 'आइरिश': 'iris', 'आयरिश': 'iris',
+    'इरिस': 'iris', 'आइरिस': 'iris', 'आयरिस': 'iris', 'आईरिस': 'iris', 'आइरिश': 'irish', 'आयरिश': 'irish',
     'प्ले': 'play', 'पॉज': 'pause', 'पोज': 'pause', 'पौज': 'pause', 'स्टॉप': 'stop', 'नेक्स्ट': 'next',
     'प्रीवियस': 'previous', 'रिज्यूम': 'resume', 'रीस्टार्ट': 'restart', 'म्यूट': 'mute', 'अनम्यूट': 'unmute',
     'वॉल्यूम': 'volume', 'अप': 'up', 'डाउन': 'down', 'सॉन्ग': 'song', 'सॉन्ग्स': 'songs', 'म्यूजिक': 'music',

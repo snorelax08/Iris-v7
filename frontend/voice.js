@@ -373,16 +373,29 @@ const VoiceControl = (() => {
         earCommand(earUtt.texts);
       } else {
         const w = findWake(earUtt.texts[0]);
-        if (w && w.kind === 'exact') enterListening();
+        // Chrome can send the end of a sentence as a result of its own ("... her family is" + "Irish").
+        const sentenceGoesOn = i > 0 && !event.results[i - 1].isFinal;
+        if (w && w.kind === 'exact' && !sentenceGoesOn) earWake(earUtt.texts[0]);
       }
     }
+  }
+
+  function earWake(text) {
+    logWake(text);
+    // What the on-device recognizer is still writing is the sentence with "Iris" in it, not the
+    // command after it: a whole sentence of ordinary talk went to the song search.
+    if (localUtt.open && wakeIdx !== localUtt.idx) {
+      wakeIdx = localUtt.idx;
+      wakeFuzzy = false;
+    }
+    enterListening();
   }
 
   // The online recognizer finished a sentence that the on-device one has not acted on.
   function earCommand(texts) {
     const readings = texts.map((t) => {
       const w = findWake(t);
-      if (w && acceptWake(w)) return { wake: true, command: w.rest, sure: w.kind === 'exact' || clearCommand(w.rest) };
+      if (w && acceptWake(w, true)) return { wake: true, command: w.rest, sure: w.kind === 'exact' || clearCommand(w.rest) };
       const command = awake() ? stripWakeResidue(tidy(t)) : '';
       return { command, sure: !!command && clearCommand(command) }; // no "Iris" in it: only a clear command
     });
@@ -390,7 +403,7 @@ const VoiceControl = (() => {
     const bare = readings[0].wake && !readings[0].command;
     const hit = readings.find((r) => r.command && (bare ? clearCommand(r.command) : r.sure));
     if (!hit) {
-      if (readings.some((r) => r.wake && !r.command)) enterListening();
+      if (readings.some((r) => r.wake && !r.command)) earWake(texts[0]);
       else if (awake()) dlog(`Online recognition heard "${texts.join(' / ').slice(0, 80)}", not a clear command`);
       return;
     }
@@ -698,20 +711,22 @@ const VoiceControl = (() => {
     return null;
   }
 
-  function acceptWake(w) {
+  function acceptWake(w, final) {
     if (!w) return false;
     if (w.kind === 'exact') return true;
     // Other words came first: singing, or people talking. "... iris pause" is for Iris,
     // "I love Irish music so much" is not.
-    if (w.kind === 'mid') return w.rest ? clearCommand(w.rest) : w.word === 'iris';
+    // With nothing after it yet and the text not final, only near the front ("add iris", "it is iris"): in the middle of
+    // talk, "Vision Rx" was "vision iris" for a moment and woke her (real voice, 2026-12-23).
+    if (w.kind === 'mid') return w.rest ? clearCommand(w.rest) : w.word === 'iris' && (final || tokens(w.before).length <= 2);
     if (!w.rest) return !w.split;      // bare "eris" yes; bare "i wish" no
     return explicitCommand(w.rest);
   }
 
   // -> { wake: bool, command: string, near?: bool } or null when not addressed to Iris.
-  function interpret(text, awakeNow) {
+  function interpret(text, awakeNow, final) {
     const w = findWake(text);
-    if (w && acceptWake(w)) {
+    if (w && acceptWake(w, final)) {
       // Inside a command window, "play iris" / "play iris by goo goo dolls" is a song
       // request that happens to contain the wake word, not a fresh wake.
       const wordsBefore = tokens(w.before);
@@ -799,6 +814,11 @@ const VoiceControl = (() => {
     }, windowUntil - Date.now());
   }
 
+  // The final text often no longer has the word that woke her, so note it at once.
+  function logWake(text) {
+    if (phase !== 'listening') dlog(`Woke on "${text.slice(-60)}"`);
+  }
+
   function enterListening(extra) {
     windowUntil = 0;
     armWindow(WINDOW_MS);
@@ -874,6 +894,7 @@ const VoiceControl = (() => {
       wakeIdx = idx;
       const w = findWake(text);
       wakeFuzzy = wakeFuzzy || !!(w && w.kind !== 'exact');
+      logWake(text);
       enterListening();
     } else if (!followUp) {
       return; // not addressed to Iris
@@ -930,7 +951,7 @@ const VoiceControl = (() => {
     let primaryIdx = -1;
     let r = null;
     for (let k = 0; k < transcripts.length; k++) {
-      const rk = interpret(transcripts[k], awakeNow);
+      const rk = interpret(transcripts[k], awakeNow, true);
       if (rk && rk.wake) { primaryIdx = k; r = rk; break; }
     }
 
@@ -963,7 +984,8 @@ const VoiceControl = (() => {
         emit('iris:near-miss', { text: transcript });
         // A FUZZY wake ("eris ...") that the final turned down was never really "Iris":
         // close the window so the next sentence is not taken as a command.
-        if (wakeFuzzy) cancelListening();
+        // Nor was a long sentence without a command: someone is talking.
+        if (wakeFuzzy || tokens(transcript).length >= 5) cancelListening();
         return;
       }
       dlog(`Heard "${transcript}" (wake word dropped in final) -> recovered "${command}"`);
