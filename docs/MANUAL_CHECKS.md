@@ -176,3 +176,4 @@ Needs a real Spotify Premium account, a microphone and a computer with a graphic
 | 11 | The same on a phone | Eye on top, words and controls below, nothing cut off |
 | 12 | Leave it playing for 10 minutes, then say "Iris, pause" | Music never stutters, the fan stays reasonable, and Iris still hears you |
 | 13 | Music at 70% on speakers, say "Iris, pause" five times, playing again in between | Iris hears at least four. Debug info says "Microphone: echo cancelling on" and few "Recognizer stalled" lines |
+| 14 | "Iris, gaana roko", "Iris, gaana chalu karo", "Iris, gaana roko", "Iris, gaana wapas chalu karo" | Pauses, continues the same song, pauses, continues; no song search |

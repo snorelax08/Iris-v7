@@ -152,7 +152,17 @@ const intentCases = [
   ['increase volume by 10', 'volume_up', { step: 10 }], ['volume down by twenty', 'volume_down', { step: 20 }], ['volume up', 'volume_up', { step: 15 }],
   ['cancel', 'unknown'], ['never mind', 'unknown'], ['play cancel', 'play_song'], ['nahi', 'reject'], ['play a song', 'resume'],
   ['start from beginning', 'restart'], ['play hold on', 'play_song', { query: 'hold on' }], ['hold on', 'pause'], ['play change', 'play_song'],
-  ['play the next song', 'next'], ['play stop', 'pause']
+  ['play the next song', 'next'], ['play stop', 'pause'],
+  // Real log 2026-12-23: "start the music" in Hindi word order searched for a song called "gana".
+  ['gana chalu karo', 'resume'], ['gana wapas chalu karo', 'resume'], ['gaana wapas chalu karo', 'resume'], ['wapas chalu karo', 'resume'],
+  ['gana chalu kar do', 'resume'], ['music chalu karo', 'resume'], ['wapas gana chalu karo', 'resume'], ['gaana shuru karo', 'resume'],
+  ['gana resume karo', 'resume'], ['gana chalao', 'resume'], ['gana bajao', 'resume'], ['koi gana lagao', 'resume'],
+  ['agla gana chalu karo', 'next'], ['pichla gana chalu karo', 'previous'], ['dobara chalu karo', 'restart'], ['shuffle chalu karo', 'shuffle_on'],
+  ['gana ruko', 'pause'], ['gano ruko', 'pause'], ['gaane ko roko', 'pause'], ['gana roko', 'pause'],
+  ['wapas', 'previous'],
+  ['kesariya chalu karo', 'play_song', { query: 'kesariya' }], ['gana', 'play_song'], ['wapas aa jao', 'play_song'],
+  ['ruk jana nahi bajao', 'play_song'], ['shuru karo bajao kesariya', 'play_song'], ['gaana kesariya chalu karo', 'play_song'],
+  ['naya gana chalao', 'play_song'], ['arijit ka gana chalu karo', 'play_song']
 ];
 
 // Phase 1: fine-grained intent for structured requests (type stays play_song).

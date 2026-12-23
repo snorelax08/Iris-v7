@@ -74,7 +74,9 @@
     nxt: 'next', agle: 'agla', pichle: 'pichla', pichhla: 'pichla',
     // Real-account check 2026-12-20: Chrome en-IN wrote these for "zara", "phir",
     // "ye", "chalao", "nahi" and the commands fell through to song searches.
-    jara: 'zara', fir: 'phir', yah: 'ye', chalo: 'chalao', nahin: 'nahi', dubara: 'dobara', doobara: 'dobara'
+    jara: 'zara', fir: 'phir', yah: 'ye', chalo: 'chalao', nahin: 'nahi', dubara: 'dobara', doobara: 'dobara',
+    // Real log 2026-12-23: "gaana roko" came back as "gano ruko" / "ganon ko".
+    gano: 'gaane', ganon: 'gaane'
   };
   function canonSpell(t) {
     return t.split(' ').map(function (w) { return SPELLING[w] || w; }).join(' ');
@@ -110,7 +112,7 @@
     'pause|stop|stop playing|stop it|hold on|hold|halt|freeze|quiet|silence|shut up|' +
       'ruko|ruk jao|ruk ja|rok do|roko|band karo|band kar do|band kar|bas karo|bas|chup|chup karo|pause karo|pause kar do'
   );
-  const PAUSE_HI = /^(gaana|gana|music|song) (band karo|band kar do|rok do|roko|pause karo|pause kar do|stop karo|pause|band|stop)$/;
+  const PAUSE_HI = /^(gaana|gaane|gana|music|song)(?: ko)? (band karo|band kar do|rok do|roko|ruko|ruk jao|pause karo|pause kar do|stop karo|pause|band|stop)$/;
 
   // Checked BEFORE resume: "start again" is a restart, not a resume.
   const RESTART = re(
@@ -130,6 +132,15 @@
       'phir chalu|music phir chalu|gaana phir chalu|music phir se|music phir|gaana phir|' +
       'continue from where (?:we|i|you) left off|pick up where (?:we|i|you) left off'
   );
+
+  // Real log 2026-12-23: "gana chalu karo" and "gana wapas chalu karo" (start the music, verb
+  // last) searched for songs called "gana". Same meaning as "play music", which resumes.
+  // The verb is required: a bare "gana" is not a command.
+  const START_HI = new RegExp('^(?:(?:bhai|yaar|arre|arey|ab|abhi|zara) )*' +
+    '(?:wapas (?:gaana |music |song )?|(?:koi (?:bhi )?)?(?:gaana|gaane|music|song) (?:wapas )?)' +
+    '(?:chalu|shuru|start|resume|play|chalao|chala|bajao|baja|lagao|laga|sunao|suna)(?: karo| kar do| kar| do)?$');
+  // "agla gana chalu karo": "chalu" is only the verb, the command is what comes before it.
+  const START_TRAIL = / (?:chalu|shuru|start)$/;
 
   const NEXT = re(
     'next|skip|skip this|skip it|skip that|next one|next please|play next|play the next|go next|go to next|go to the next|' +
@@ -699,6 +710,10 @@
       }
       const ctlCore = core && core !== t ? control(core) : null;
       if (ctlCore) return out(Object.assign(ctlCore, { confidence: Math.round((ctlCore.confidence - 0.04) * 100) / 100 }));
+      // Before START_TRAIL: "wapas chalu karo" starts the music, "wapas" alone goes back.
+      if (START_HI.test(c)) return out({ type: 'resume', intent: 'RESUME', confidence: 0.92 });
+      const started = START_TRAIL.test(core) ? control(commandCore(core.replace(START_TRAIL, ''))) : null;
+      if (started) return out(Object.assign(started, { confidence: 0.92 }));
     }
 
     // 3. Explicit volume commands, checked BEFORE any play/implicit song reading.

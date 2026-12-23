@@ -161,6 +161,7 @@ for (const [said, alts, want] of [
   ['falls', ['fall'], 'play_song'],
   ['blinding lights', ['paul'], 'play_song'],
   ['text', ['next'], 'next'],
+  ['ganon ko', ['irist janvaron ko', 'gano ko', 'gano ruko'], 'pause'], // real log 2026-12-23, "gaana roko"
   ['play pose', ['pause'], 'play_song'],
   ['kesariya', ['kesari', 'kesariya song'], 'play_song'],
   ['tum hi ho', ['stop'], 'play_song'],
