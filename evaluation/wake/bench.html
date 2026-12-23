@@ -11,6 +11,24 @@
   if (Q.get('lang')) window.AKON_SPEECH_LANG = Q.get('lang');
   const Native = window.SpeechRecognition || window.webkitSpeechRecognition;
   window.IRIS_FLAGS = { localSpeech: !!Q.get('local'), secondEar: Q.get('ear') !== '0' }; // off: the online recognizer
+  // What each recognizer sent, before voice.js. earlang= changes the online one's language, boost=
+  // how strongly the on-device one expects "Iris" (0 = not at all).
+  const spy = (r, name) => r.addEventListener('result', (e) => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const texts = Array.from(e.results[i], (a) => a.transcript.trim()).join(' / ');
+      lines.push({ t: Math.round(performance.now() - t0), raw: name, final: e.results[i].isFinal, m: `${name}${e.results[i].isFinal ? '' : ' ...'}: ${texts}` });
+    }
+  });
+  window.SpeechRecognition = window.webkitSpeechRecognition = class extends Native {
+    start(track) {
+      if (!this.processLocally && Q.get('earlang')) this.lang = Q.get('earlang');
+      if (this.processLocally && Q.get('boost') === '0') this.phrases = [];
+      if (!this.spied) { this.spied = true; spy(this, this.processLocally ? 'device' : `online ${this.lang}`); }
+      super.start(track);
+    }
+  };
+  const Phrase = window.SpeechRecognitionPhrase;
+  if (Phrase && Number(Q.get('boost'))) window.SpeechRecognitionPhrase = function (p) { return new Phrase(p, Number(Q.get('boost'))); };
   // Duck.js talks to this instead of Spotify: it moves the made-up music's level.
   let volume = 70;
   const duckGain = ac.createGain();

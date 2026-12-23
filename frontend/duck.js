@@ -12,7 +12,7 @@
  *  - Never restore over a volume command: "volume 40" / "unmute" / the dock slider set
  *    their own level, so the saved level is dropped instead of restored.
  *  - A voice over the music (`iris:voice`, voicelevel.js) lowers it early. Without "Iris" within
- *    2.5 s it goes back up.
+ *    2.5 s it goes back up. Only with online recognition.
  *  - "volume up/down" are relative, so the level is restored FIRST and the command then
  *    reads the real level (the SDK handles setVolume/getVolume in order).
  * Only listens to existing akon:* events; touches nothing else. Flag: duck.
@@ -90,7 +90,9 @@ const IrisDuck = (() => {
     playing = !!track && !st.paused;
   });
   on('iris:voice', () => {
-    if (active || !playing) return;
+    // The on-device recognizer hears "Iris" over the music, so it need not go down for every voice:
+    // ordinary talk kept lowering it (real voice test, 2026-12-23).
+    if (active || !playing || (typeof VoiceControl !== 'undefined' && VoiceControl.isLocal())) return;
     early = true;
     duck();
   });

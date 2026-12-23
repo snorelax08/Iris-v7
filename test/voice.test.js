@@ -403,6 +403,17 @@ const tick = () => new Promise((r) => setImmediate(r));
     e.setIdx(0); e.say('pause'); await tick();
     eq(e.commands, ['pause'], 'commands');
   });
+  await test('"a iris ganaroko" is a command for Iris; "a irish pub" and "i saw a iris" are not', async () => {
+    const e = makeEnv();
+    e.say('a iris pause'); await tick();
+    eq(e.commands, ['pause'], 'pause');
+    const f = makeEnv();
+    f.say('a iris ganaroko'); await tick();
+    eq(f.commands, ['ganaroko'], 'ganaroko');
+    const g = makeEnv();
+    g.say('a irish pub'); g.say('i saw a iris there'); await tick();
+    eq(g.commands, [], 'talk');
+  });
   await test('"eres" is "Iris"', async () => {
     const e = makeEnv();
     e.say('eres pause'); await tick();

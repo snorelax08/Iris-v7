@@ -2,7 +2,7 @@
 
 ## Unreleased — wake word (2026-12-23)
 
-No new packages, keys or scopes. Tested offline with fakes; not yet with a real voice.
+No new packages, keys or scopes. Tested offline with fakes and in two real voice tests; the changes made after the second one are not tested by voice yet.
 
 - "Iris, pause" said again and again with no reaction (real log): Chrome's recognizer had gone silent and Iris waited 25 s before replacing it. If the microphone hears a voice over the music and no words come within 4 s, it is replaced now, at most once in 15 s. If "Iris" had already been heard, the retry needs only the command. Works only with the echo-cancelled microphone (flags `echoCancel`, `earlyDuck`).
 - Commands spoken while Iris was already listening counted as "voices without Iris", and three of those switched the early lowering off for a minute. They no longer count.
@@ -12,7 +12,9 @@ No new packages, keys or scopes. Tested offline with fakes; not yet with a real 
 - "Pause pause" is "pause".
 - "Iris pause" heard while you speak counts even if Chrome's final text is only "Iris" or never comes. "Eres" counts as "Iris". "Quesaría" is one word, no longer "quesar a".
 - "Iris" in the middle of a sentence needs a clear command after it. "I love Irish music so much" used to search for "music so much". The price: over singing that Chrome also wrote down, "Iris, Kesariya" needs "play".
+- Second real voice test (2026-12-23): "Iris, pause" in one go works every time; "Iris", wait, "Pause" and Hindi names do not yet. "A iris" counts as "Iris", and "ganaroko", "canaruko" or "ghana rocco" after it is "gaana roko". With on-device recognition the music goes down only for "Iris", not for every voice.
 - New `evaluation/wake/`: a repeatable wake word baseline in real Chrome (see its README).
+- `evaluation/wake/record.html` records your own voice for that baseline. The recordings stay on your computer.
 
 ## Unreleased — new design "Wide awake" (2026-12-22)
 

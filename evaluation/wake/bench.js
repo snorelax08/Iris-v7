@@ -61,6 +61,16 @@
     VoiceControl.init((command, transcript, alts) => { if (got) got.commands.push({ command, alts, ms: Math.round(performance.now() - got.at) }); });
     window.addEventListener('akon:wake', () => { if (got && got.wakeMs === null) got.wakeMs = Math.round(performance.now() - got.at); });
     VoiceControl.start();
+    // extra=hi-IN,en-US: more online recognizers on the same sound. Nothing acts on their words.
+    for (const lang of (Q.get('extra') || '').split(',').filter(Boolean)) {
+      (function listen() {
+        const r = new Native();
+        r.lang = lang; r.continuous = true; r.interimResults = true; r.maxAlternatives = 4;
+        spy(r, `extra ${lang}`);
+        r.onend = () => setTimeout(listen, 300);
+        r.start(micOut.stream.getAudioTracks()[0].clone());
+      })();
+    }
     await wait(1500);
 
     const rows = [];
@@ -81,7 +91,7 @@
         got = { at: performance.now(), wakeMs: null, commands: [] };
         s.start();
         await wait(c.buf.duration * 1000 + 4500);
-        rows.push({ at: Math.round(got.at - t0), music: level, voice: c.voice, kind: c.kind, text: c.text, want: c.want, clipMs: Math.round(c.buf.duration * 1000), wakeMs: got.wakeMs, commands: got.commands, log: lines.slice(from).map((l) => l.m) });
+        rows.push({ at: Math.round(got.at - t0), music: level, voice: c.voice, kind: c.kind, text: c.text, want: c.want, clipMs: Math.round(c.buf.duration * 1000), wakeMs: got.wakeMs, commands: got.commands, log: lines.slice(from).filter((l) => !l.raw || l.final).map((l) => l.m) });
         got = null;
         VoiceControl.cancelListening(); // one clip must not answer for the next
         await wait(800);

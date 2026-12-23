@@ -382,6 +382,7 @@ const VoiceControl = (() => {
     const hit = readings.find((r) => r.command && r.sure);
     if (!hit) {
       if (readings.some((r) => r.wake && !r.command)) enterListening();
+      else if (awake()) dlog(`Online recognition heard "${texts.join(' / ').slice(0, 80)}", not a clear command`);
       return;
     }
     // A fixed command the on-device recognizer is still finishing beats a song name.
@@ -659,7 +660,9 @@ const VoiceControl = (() => {
     if (m) {
       const before = tidy(text.slice(0, m.index));
       const rest = collapseLeadingWake(text.slice(m.index + m[0].length));
-      if (allFiller(tokens(before))) return { kind: 'exact', before, rest };
+      // The on-device recognizer writes "a iris" for "Iris"; as mid-sentence, "gaana roko" after it
+      // was thrown away (real voice test, 2026-12-23).
+      if (allFiller(tokens(before)) || (m[0] === 'iris' && before === 'a')) return { kind: 'exact', before, rest };
       return { kind: 'mid', word: m[0], before, rest: m[0] === 'iris' ? dropSinging(rest) : rest };
     }
     if (!flag('fuzzyWake', true)) return null;
@@ -1063,7 +1066,7 @@ const VoiceControl = (() => {
     capTimer = null;
     pending = null;
     wakeIdx = -1;
-    if (phase === 'listening') setPhase('idle', { reason: 'cancelled' });
+    if (phase === 'listening') { dlog('Listening cancelled'); setPhase('idle', { reason: 'cancelled' }); }
   }
 
   return {
@@ -1075,6 +1078,7 @@ const VoiceControl = (() => {
     localSpeech,
     downloadSpeech,
     getPhase: () => phase,
+    isLocal: () => local,
     isEnabled: () => enabled && !recovering,
     isBlocked: () => blocked
   };
