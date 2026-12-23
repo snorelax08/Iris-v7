@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — wake word (2026-12-23)
+
+No new packages, keys or scopes. Tested offline with fakes; not yet with a real voice.
+
+- "Iris, pause" said again and again with no reaction (real log): Chrome's recognizer had gone silent and Iris waited 25 s before replacing it. If the microphone hears a voice over the music and no words come within 4 s, it is replaced now, at most once in 15 s. If "Iris" had already been heard, the retry needs only the command. Works only with the echo-cancelled microphone (flags `echoCancel`, `earlyDuck`).
+- Commands spoken while Iris was already listening counted as "voices without Iris", and three of those switched the early lowering off for a minute. They no longer count.
+- When Chrome's final text loses "Iris", its other readings are searched for the command too, and the debug panel lists them.
+- New `evaluation/wake/`: a repeatable wake word baseline in real Chrome (see its README).
+
 ## Unreleased — new design "Wide awake" (2026-12-22)
 
 No new packages, keys or scopes. Backend, parser and search are untouched; voice changes only how the microphone is opened and restarted. Tested offline with fakes; `docs/MANUAL_CHECKS.md` ("Wide awake") still needs a real account, microphone and graphics card.

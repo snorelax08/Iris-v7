@@ -1,0 +1,34 @@
+<!doctype html><meta charset="utf-8"><title>Iris wake word bench</title><pre id="out"></pre>
+<script>
+  // Set up before voice.js loads: a made-up microphone, and optionally Chrome's on-device recognizer.
+  const Q = new URLSearchParams(location.search);
+  const lines = [];
+  const t0 = performance.now();
+  window.AkonDebug = { log(m) { lines.push({ t: Math.round(performance.now() - t0), m }); out.textContent += m + '\n'; } };
+  const ac = new AudioContext();
+  const micOut = ac.createMediaStreamDestination();
+  navigator.mediaDevices.getUserMedia = async () => new MediaStream([micOut.stream.getAudioTracks()[0].clone()]);
+  if (Q.get('lang')) window.AKON_SPEECH_LANG = Q.get('lang');
+  const Native = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (Q.get('local')) {
+    const Local = function () {
+      const r = new Native();
+      r.processLocally = true;
+      if (Q.get('boost')) r.phrases = ['iris', 'iris pause', 'iris next', 'iris play', 'iris stop'].map((p) => new SpeechRecognitionPhrase(p, Number(Q.get('boost'))));
+      return r;
+    };
+    window.SpeechRecognition = window.webkitSpeechRecognition = Local;
+  }
+  // Duck.js talks to this instead of Spotify: it moves the made-up music's level.
+  let volume = 70;
+  const duckGain = ac.createGain();
+  var SpotifyController = {
+    getVolume: async () => volume,
+    setVolume: async (v) => { volume = v; duckGain.gain.value = v / 70; }
+  };
+</script>
+<script src="/shared/intent.js"></script>
+<script src="/frontend/voice.js"></script>
+<script src="/frontend/voicelevel.js"></script>
+<script src="/frontend/duck.js"></script>
+<script src="bench.js"></script>

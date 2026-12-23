@@ -69,6 +69,7 @@ function makeEnv(opts = {}) {
   const events = [];
   const logs = [];
   const commands = [];
+  const listeners = {};
   const ctx = {
     console: { log() {}, warn() {}, info() {}, error() {} },
     setTimeout: setTimeout_, clearTimeout: clearTimeout_,
@@ -78,7 +79,7 @@ function makeEnv(opts = {}) {
     alert: () => {},
     CustomEvent: class { constructor(name, init) { this.type = name; this.detail = init && init.detail; } },
     dispatchEvent: (e) => { events.push({ name: e.type, detail: e.detail, at: now }); return true; },
-    addEventListener: () => {}, removeEventListener: () => {},
+    addEventListener: (n, fn) => { (listeners[n] = listeners[n] || []).push(fn); }, removeEventListener: () => {},
     document: { hidden: false, addEventListener: () => {} },
     AkonDebug: { log: (m, l) => logs.push(`${l || 'info'}: ${m}`) },
     IRIS_FLAGS: opts.flags || undefined
@@ -111,7 +112,9 @@ function makeEnv(opts = {}) {
   }
   const flush = () => advance(50); // let dispatched promises settle
 
-  return { VC, say, advance, rec, recs, stats, events, logs, commands, flush,
+  const talk = () => (listeners['iris:talking'] || []).forEach((fn) => fn({}));
+
+  return { VC, talk, say, advance, rec, recs, stats, events, logs, commands, flush,
     wakes: () => events.filter((e) => e.name === 'akon:wake').length,
     phases: () => events.filter((e) => e.name === 'akon:phase').map((e) => e.detail.phase),
     lastPhase: () => { const p = events.filter((e) => e.name === 'akon:phase'); return p.length ? p[p.length - 1].detail : null; },
@@ -240,6 +243,46 @@ const tick = () => new Promise((r) => setImmediate(r));
     e.rec().onerror({ error: 'audio-capture' });
     e.advance(1500);                 // recovery attempt in flight
     eq(e.VC.isEnabled(), false, 'isEnabled during recovery');
+  });
+
+  // ---------------- a voice in the microphone but no words from Chrome (real log, 2026-12-23)
+  await test('voice over the music but no words for 4 s -> new recognizer, not after 25 s', async () => {
+    const e = makeEnv();
+    e.talk(); e.advance(4500);
+    eq(e.recs.length, 2, 'recognizers');
+    ok(e.rec().running, 'new one should be running');
+  });
+  await test('after "Iris", the new recognizer still takes "pause" without "Iris"', async () => {
+    const e = makeEnv();
+    e.say('iris', { final: 'all' }); // the wake was seen, the command was not
+    e.advance(2000);
+    e.talk(); e.advance(4500);
+    eq(e.recs.length, 2, 'recognizers');
+    e.setIdx(0);
+    e.advance(3000);
+    e.say('pause'); await tick();
+    eq(e.commands, ['pause'], 'commands');
+  });
+  await test('words arriving after the voice -> the recognizer is left alone', async () => {
+    const e = makeEnv();
+    e.talk(); e.advance(1000);
+    e.say('hello there'); e.advance(6000);
+    eq(e.recs.length, 1, 'recognizers');
+  });
+  await test('noise without words -> at most one new recognizer in 15 s', async () => {
+    const e = makeEnv();
+    for (let i = 0; i < 28; i++) { e.talk(); e.advance(500); }
+    eq(e.recs.length, 2, 'recognizers');
+  });
+  await test('muted: a voice never starts a recognizer', async () => {
+    const e = makeEnv();
+    e.talk(); e.VC.stop(); e.advance(6000); e.talk(); e.advance(6000);
+    eq(e.recs.length, 1, 'recognizers');
+  });
+  await test('wake dropped in the final: another reading with the command is used', async () => {
+    const e = makeEnv();
+    e.say('iris', { final: 'all', alts: ['paul', 'pause'] }); await tick();
+    eq(e.commands, ['pause'], 'commands');
   });
 
   // ---------------- B5: wake word dropped in the final

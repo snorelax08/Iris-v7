@@ -60,6 +60,8 @@ const VoiceControl = (() => {
   const MIN_RESTART_MS = 250;    // B6: never hammer start() back-to-back
   const STALL_MS = 25000;        // B6: no recognizer events for this long -> assume it died silently
   const WATCHDOG_EVERY_MS = 5000;
+  const DEAF_MS = 4000;          // a voice in our microphone but no words for this long -> Chrome is stuck
+  const DEAF_REST_MS = 15000;    // at most one restart for that reason per this interval
   const MISS_LOG_MS = 1500;      // B3: at most one "no wake word" log line per this interval
 
   let recognition = null;
@@ -82,6 +84,8 @@ const VoiceControl = (() => {
   let running = false;          // B6: between onstart and onend
   let lastEventAt = 0;          // B6: any recognizer event (watchdog input)
   let watchdogTimer = null;
+  let deafTimer = null;
+  let deafAt = -DEAF_REST_MS;    // last restart because of a voice without words
   let captureFails = 0;         // B6: consecutive audio-capture errors
   let recoverTimer = null;
   let missLogAt = 0;
@@ -326,7 +330,28 @@ const VoiceControl = (() => {
   function stopWatchdog() {
     clearTimeout(watchdogTimer);
     watchdogTimer = null;
+    clearTimeout(deafTimer);
+    deafTimer = null;
   }
+
+  // "Iris, pause" said again and again into a recognizer that had gone silent (real log,
+  // 2026-12-23): Chrome sends no event for that, and the watchdog needs 25 s. voicelevel.js hears
+  // the voice in the same microphone, so a voice without any words is enough to start a new one.
+  function onTalking() {
+    if (!enabled || !running || deafTimer || Date.now() - deafAt < DEAF_REST_MS) return;
+    deafTimer = setTimeout(() => {
+      deafTimer = null;
+      if (!enabled || !running) return;
+      deafAt = Date.now();
+      dlog('Heard a voice but Chrome sent no words — restarting the recognizer', 'warn');
+      touch();
+      replaceRecognizer();
+      restartDelay = MIN_RESTART_MS;
+      scheduleRestart();
+      if (phase === 'listening') armWindow(WINDOW_MS); // "Iris" was heard: the retry needs only the command
+    }, DEAF_MS);
+  }
+  window.addEventListener('iris:talking', onTalking);
 
   function clearTimers() {
     clearTimeout(settleTimer);
@@ -535,6 +560,8 @@ const VoiceControl = (() => {
 
   function handleResult(event) {
     touch();
+    clearTimeout(deafTimer);
+    deafTimer = null;
     noted.clear();
     recovering = false; // results flowing = the recognizer is truly back
     for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -638,8 +665,10 @@ const VoiceControl = (() => {
       wakeIdx = -1;
       transcript = transcripts[0];
       command = recoverDropped(transcript, lastInterimCmd);
+      // Chrome's other readings may still have the command ("all / paul / pause").
+      if (!command && !wakeFuzzy) command = transcripts.slice(1).find((t) => explicitCommand(t)) || null;
       if (!command) {
-        dlog(`Heard "${transcript}" (wake word dropped in final) — ignored`, 'warn');
+        dlog(`Heard "${transcripts.join(' / ')}" (wake word dropped in final) — ignored`, 'warn');
         emit('iris:near-miss', { text: transcript });
         // A FUZZY wake ("eris ...") that the final turned down was never really "Iris":
         // close the window so the next sentence is not taken as a command.
