@@ -10,9 +10,20 @@
         info.available[l] = await Native.available({ langs: [l], processLocally: true }).catch((e) => e.name);
       }
     }
-    if (Q.get('local')) info.installed = await Native.install({ langs: [Q.get('lang') || 'en-IN'], processLocally: true }).catch((e) => String(e));
+    if (Q.get('local') && info.available[Q.get('lang') || 'en-IN'] !== 'available') {
+      // Chrome only downloads a language after a real click on the page.
+      const b = document.createElement('button');
+      b.textContent = 'Click here to download the speech language for this test';
+      b.style.cssText = 'font-size:32px;padding:40px';
+      document.body.prepend(b);
+      await new Promise((r) => { b.onclick = r; });
+      b.textContent = 'Downloading... this window closes by itself';
+      info.installed = await Native.install({ langs: [Q.get('lang') || 'en-IN'], processLocally: true }).catch((e) => String(e));
+      b.remove();
+    }
 
     const clips = await (await fetch('/clips.json')).json();
+    if (Q.get('order') === 'reverse') clips.reverse(); // tells a hard voice from a tired recognizer
     const load = async (f) => ac.decodeAudioData(await (await fetch('/clips/' + encodeURIComponent(f))).arrayBuffer());
     for (const c of clips) c.buf = await load(c.file);
     const rms = (b) => { // of the loud half, so pauses inside a clip do not count
@@ -47,7 +58,7 @@
     src.start();
 
     let got = null;
-    VoiceControl.init((command) => { if (got) got.commands.push({ command, ms: Math.round(performance.now() - got.at) }); });
+    VoiceControl.init((command, transcript, alts) => { if (got) got.commands.push({ command, alts, ms: Math.round(performance.now() - got.at) }); });
     window.addEventListener('akon:wake', () => { if (got && got.wakeMs === null) got.wakeMs = Math.round(performance.now() - got.at); });
     VoiceControl.start();
     await wait(1500);
@@ -62,6 +73,7 @@
       window.dispatchEvent(new CustomEvent('akon:state', { detail: { paused: !playing, track_window: { current_track: { uri: 'bench' } } } }));
       await wait(4000);
       for (const c of clips.filter((x) => x.kind !== 'singer')) {
+        if (Q.get('fresh')) { VoiceControl.stop(); await wait(300); VoiceControl.start(); await wait(2500); }
         const s = ac.createBufferSource(); const g = ac.createGain();
         s.buffer = c.buf; g.gain.value = VOICE / rms(c.buf);
         s.connect(g).connect(micOut);
@@ -69,7 +81,7 @@
         got = { at: performance.now(), wakeMs: null, commands: [] };
         s.start();
         await wait(c.buf.duration * 1000 + 4500);
-        rows.push({ music: level, voice: c.voice, kind: c.kind, text: c.text, want: c.want, clipMs: Math.round(c.buf.duration * 1000), wakeMs: got.wakeMs, commands: got.commands, log: lines.slice(from).map((l) => l.m) });
+        rows.push({ at: Math.round(got.at - t0), music: level, voice: c.voice, kind: c.kind, text: c.text, want: c.want, clipMs: Math.round(c.buf.duration * 1000), wakeMs: got.wakeMs, commands: got.commands, log: lines.slice(from).map((l) => l.m) });
         got = null;
         VoiceControl.cancelListening(); // one clip must not answer for the next
         await wait(800);

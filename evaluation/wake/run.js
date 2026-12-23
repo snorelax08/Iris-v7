@@ -12,6 +12,7 @@ const clipsDir = path.resolve(process.argv[2] || '');
 const query = process.argv[3] || '';
 const chrome = process.argv[4] || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const { extractIntent } = require(path.join(ROOT, 'shared', 'intent.js'));
+const IrisContext = require(path.join(ROOT, 'frontend', 'context.js'));
 
 const FILES = {
   '/shared/intent.js': path.join(ROOT, 'shared', 'intent.js'),
@@ -24,7 +25,9 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'applic
 
 function report(r) {
   if (r.error) { console.log(r.error); return; }
-  const right = (row) => row.commands.some((c) => extractIntent(c.command).type === row.want);
+  // The same reading of misheard words as app.js.
+  const meant = (c) => IrisContext.misheard(extractIntent(c.command), c.alts.map((a) => extractIntent(a)), c.alts).type;
+  const right = (row) => row.commands.some((c) => meant(c) === row.want);
   console.log(JSON.stringify(r.info));
   for (const music of [...new Set(r.rows.map((x) => x.music))]) {
     const rows = r.rows.filter((x) => x.music === music);
@@ -39,7 +42,7 @@ function report(r) {
   }
 }
 
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'iris-wake-'));
+const profile = process.env.PROFILE || fs.mkdtempSync(path.join(os.tmpdir(), 'iris-wake-'));
 let browser = null;
 const finish = (code) => { if (browser) browser.kill(); server.close(); process.exit(code); };
 const server = http.createServer((req, res) => {
