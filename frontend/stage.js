@@ -815,6 +815,25 @@
     if (close) close.addEventListener('click', () => setDrawer(false));
   });
 
+  // Offered only where Chrome has it and it isn't installed yet.
+  feature('localSpeech', () => {
+    if (typeof VoiceControl === 'undefined') return;
+    const btn = $('localSpeechBtn');
+    const note = $('localSpeechNote');
+    VoiceControl.localSpeech().then((status) => {
+      if (status === 'downloadable' || status === 'downloading') $('localSpeech').classList.remove('hidden');
+    });
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = 'Downloading…';
+      const done = await VoiceControl.downloadSpeech();
+      if (done) btn.remove();
+      btn.disabled = false;
+      btn.textContent = 'Try again';
+      note.textContent = done ? 'Done. Iris now also recognises your voice on this computer.' : 'The download didn’t work. Iris keeps using online recognition.';
+    });
+  });
+
   document.addEventListener('keydown', (e) => {
     try {
       if (e.key !== 'Escape') return;

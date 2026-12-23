@@ -177,3 +177,16 @@ Needs a real Spotify Premium account, a microphone and a computer with a graphic
 | 12 | Leave it playing for 10 minutes, then say "Iris, pause" | Music never stutters, the fan stays reasonable, and Iris still hears you |
 | 13 | Music at 70% on speakers, say "Iris, pause" five times, playing again in between | Iris hears at least four. Debug info says "Microphone: echo cancelling on" and few "Recognizer stalled" lines |
 | 14 | "Iris, gaana roko", "Iris, gaana chalu karo", "Iris, gaana roko", "Iris, gaana wapas chalu karo" | Pauses, continues the same song, pauses, continues; no song search |
+
+## Wake word (2026-12-23)
+
+Needs Chrome 139+, a microphone, speakers and Spotify Premium. Not run yet.
+
+| # | Do this | Expect |
+|---|---|---|
+| 1 | Open the ? drawer, "Hearing you over music", Download | "Done." Debug info says "Speech recognition: on this device" |
+| 2 | Reload | The same line appears by itself, the Download button is gone |
+| 3 | Music at 70% on speakers, "Iris, pause" five times, playing again in between | Pauses at least four times |
+| 4 | The same with "Iris, next", "Iris, volume up", "Iris, play Believer" | At least four of five right |
+| 5 | "Iris, play Kesariya", "Iris, gaana roko", "Iris, play Tum Hi Ho" | The right song or a pause. Debug info may say "Online recognition heard ..." |
+| 6 | Talk normally for five minutes with music on, say "Irish" once | Iris runs no command |

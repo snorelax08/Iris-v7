@@ -153,6 +153,11 @@ for (const [first, reply, want, snap] of dialogs) {
 for (const [said, alts, want] of [
   ['pose', ['response', 'respon'], 'pause'],
   ['pose', ['i response'], 'pause'],
+  ['ganaroko', [], 'pause'],
+  ['canaruko', [], 'pause'],
+  ['ghana rocco', [], 'pause'],
+  ['kannada', [], 'play_song'],
+  ['gunna', [], 'play_song'],
   ['pose', ['i response', 'pause', 'paul'], 'pause'],
   ['i response', [], 'pause'],
   ['falls', ['pauls', "paul's", 'paul'], 'pause'],

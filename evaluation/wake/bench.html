@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8"><title>Iris wake word bench</title><pre id="out"></pre>
+<script>
+  // Set up before voice.js loads: a made-up microphone, and online or on-device recognition.
+  const Q = new URLSearchParams(location.search);
+  const lines = [];
+  const t0 = performance.now();
+  window.AkonDebug = { log(m) { lines.push({ t: Math.round(performance.now() - t0), m }); out.textContent += m + '\n'; } };
+  const ac = new AudioContext();
+  const micOut = ac.createMediaStreamDestination();
+  navigator.mediaDevices.getUserMedia = async () => new MediaStream([micOut.stream.getAudioTracks()[0].clone()]);
+  if (Q.get('lang')) window.AKON_SPEECH_LANG = Q.get('lang');
+  const Native = window.SpeechRecognition || window.webkitSpeechRecognition;
+  window.IRIS_FLAGS = { localSpeech: !!Q.get('local'), secondEar: Q.get('ear') !== '0' }; // off: the online recognizer
+  // What each recognizer sent, before voice.js. earlang= changes the online one's language, boost=
+  // how strongly the on-device one expects "Iris" (0 = not at all).
+  const spy = (r, name) => r.addEventListener('result', (e) => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const texts = Array.from(e.results[i], (a) => a.transcript.trim()).join(' / ');
+      lines.push({ t: Math.round(performance.now() - t0), raw: name, final: e.results[i].isFinal, m: `${name}${e.results[i].isFinal ? '' : ' ...'}: ${texts}` });
+    }
+  });
+  window.SpeechRecognition = window.webkitSpeechRecognition = class extends Native {
+    start(track) {
+      if (!this.processLocally && Q.get('earlang')) this.lang = Q.get('earlang');
+      if (this.processLocally && Q.get('boost') === '0') this.phrases = [];
+      if (!this.spied) { this.spied = true; spy(this, this.processLocally ? 'device' : `online ${this.lang}`); }
+      super.start(track);
+    }
+  };
+  const Phrase = window.SpeechRecognitionPhrase;
+  if (Phrase && Number(Q.get('boost'))) window.SpeechRecognitionPhrase = function (p) { return new Phrase(p, Number(Q.get('boost'))); };
+  // Duck.js talks to this instead of Spotify: it moves the made-up music's level.
+  let volume = 70;
+  const duckGain = ac.createGain();
+  var SpotifyController = {
+    getVolume: async () => volume,
+    setVolume: async (v) => { volume = v; duckGain.gain.value = v / 70; }
+  };
+</script>
+<script src="/shared/intent.js"></script>
+<script src="/frontend/context.js"></script>
+<script src="/frontend/hindi.js"></script>
+<script src="/frontend/voice.js"></script>
+<script src="/frontend/voicelevel.js"></script>
+<script src="/frontend/duck.js"></script>
+<script src="bench.js"></script>

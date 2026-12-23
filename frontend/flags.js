@@ -13,6 +13,8 @@
     fuzzyWake: true,    // B2: accept close mishearings of "Iris" on the first 1-3 words
     nearMiss: true,     // B3: show a dim "Almost heard: ..." line under the eye
     echoCancel: true,   // take the browser's own music out of the microphone (Chrome 135+)
+    localSpeech: true,  // recognise speech on this computer once its download is there (Chrome 139+)
+    secondEar: true,    // with localSpeech: online recognition in Hindi listens too, for song names
     duck: true,         // B7: lower music to 25% while Iris listens, then restore
     earlyDuck: true,    // lower it as soon as a voice is heard, before "Iris" is recognised (needs echoCancel)
     coldStart: true,    // B11: retry /auth/status and say "Waking the server..."

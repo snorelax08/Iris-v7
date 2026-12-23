@@ -34,6 +34,7 @@ const IrisVoiceLevel = (() => {
       // "Iris" is recognised after the dip it caused, so a rest that dip started is taken back.
       heardIris() { misses = 0; quietUntil = Math.min(quietUntil, hitAt + REST_MS); },
       base: () => base,
+      talking: () => over === HOLD, // a voice just started, also while resting
       feed(db, now) {
         const ready = levels.length >= WARM_UP;
         // 80th percentile: loud parts of the music count, a second of speech does not.
@@ -42,7 +43,6 @@ const IrisVoiceLevel = (() => {
         if (levels.length > HISTORY) levels.shift();
         over = ready && db > Math.max(base + ABOVE_DB, QUIET_DB) ? over + 1 : 0;
         if (over < HOLD || now < quietUntil) return false;
-        over = 0;
         hitAt = now;
         misses++; // until heardIris() says otherwise
         quietUntil = now + (misses >= MISSES ? BACK_OFF_MS : REST_MS);
@@ -58,6 +58,7 @@ const IrisVoiceLevel = (() => {
   let timer = null;
   let playing = false;
   let song = null;
+  let listening = false;
 
   const flag = () => {
     const f = window.IRIS_FLAGS || {};
@@ -90,7 +91,10 @@ const IrisVoiceLevel = (() => {
       let sum = 0;
       for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
       const db = 10 * Math.log10(sum / buf.length + 1e-10);
-      if (!d.feed(db, Date.now())) return;
+      const hit = d.feed(db, Date.now());
+      if (d.talking()) window.dispatchEvent(new CustomEvent('iris:talking')); // voice.js: are words coming?
+      if (!hit) return;
+      if (listening) d.heardIris(); // "Iris" was already recognised: this is the command, not a miss
       dlog(`Voice over the music (${Math.round(db)} dB, usually ${Math.round(d.base())})`);
       window.dispatchEvent(new CustomEvent('iris:voice'));
     }, EVERY_MS);
@@ -103,6 +107,7 @@ const IrisVoiceLevel = (() => {
   };
   on('iris:mic', ({ track }) => open(track));
   on('akon:wake', () => d.heardIris());
+  on('akon:phase', ({ phase }) => { listening = phase === 'listening'; });
   on('akon:state', (st) => {
     const track = st.track_window && st.track_window.current_track;
     const now = !!track && !st.paused;

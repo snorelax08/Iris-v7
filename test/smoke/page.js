@@ -42,6 +42,28 @@ module.exports = async function page(browser, h) {
       check(state.errors.length === 0, `page: no errors ${state.errors.join(' | ')}`);
       await ctx.close();
     },
+    // ---- on-device speech: offered, downloaded once, then used
+    async () => {
+      const init = [`(() => { let have = 'downloadable'; const R = window.SpeechRecognition;
+        R.available = async () => have; R.install = async () => { have = 'available'; return true; };
+        window.SpeechRecognitionPhrase = class { constructor(p) { this.phrase = p; } }; })()`];
+      const { page: p, ctx, state } = await open({ init });
+      await p.click('#diagBtn');
+      check(await waitFor(() => visible(p, '#localSpeechBtn')), 'page: the help drawer offers on-device speech');
+      await p.click('#localSpeechBtn');
+      check(await waitFor(async () => /^Done/.test(await text(p, '#localSpeechNote'))) && !(await visible(p, '#localSpeechBtn')), 'page: says when the download is done');
+      await p.click('#diagClose');
+      await sleep(600);
+      check(await p.evaluate(() => { const r = window.__speech.recs; return r[r.length - 1].processLocally === true && r[r.length - 1].running; }), 'page: Iris now listens on this device');
+      check(await play(p), 'page: a command still works on this device');
+      check(state.errors.length === 0, `page: no errors ${state.errors.join(' | ')}`);
+      await ctx.close();
+      const plain = await open();
+      await plain.page.click('#diagBtn');
+      await sleep(400);
+      check(!(await visible(plain.page, '#localSpeech')), 'page: nothing is offered where Chrome lacks it');
+      await plain.ctx.close();
+    },
     // ---- long names fit
     async () => {
       for (const [w, hgt] of [[1440, 900], [1024, 640], [390, 844], [360, 640], [844, 390]]) {

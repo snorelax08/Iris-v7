@@ -4,7 +4,26 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const ctx = { addEventListener() {} };
+const listeners = {};
+const sent = [];
+let level = -55; // dB in the fake microphone
+let tick = null;
+let now = 0;
+const ctx = {
+  addEventListener(n, fn) { (listeners[n] = listeners[n] || []).push(fn); },
+  dispatchEvent(e) { sent.push(e.type); },
+  CustomEvent: class { constructor(type) { this.type = type; } },
+  document: { hidden: false },
+  Date: { now: () => now },
+  setInterval: (fn) => { tick = fn; }, clearInterval() {},
+  MediaStream: class {},
+  AudioContext: class {
+    constructor() { this.state = 'running'; }
+    createAnalyser() { return { getFloatTimeDomainData: (b) => b.fill(Math.pow(10, level / 20)) }; }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+  }
+};
+const fire = (n, detail) => listeners[n].forEach((fn) => fn({ detail }));
 ctx.window = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'frontend', 'voicelevel.js'), 'utf8'), ctx);
@@ -46,6 +65,23 @@ const voice = () => -35;
   let n = 0;
   for (let i = 0; i < 6; i++) { r.play(5000, music); n += r.play(1000, voice); if (i >= 2) r.d.heardIris(); }
   check('"Iris" on the third dip keeps it working', n === 6, n);
+}
+{
+  // Real log, 2026-12-23: "Iris" was recognised, then "pause" said twice while it listened, and the
+  // next try found early lowering switched off for a minute.
+  const run = (ms, db) => { level = db; for (const end = now + ms; now < end; now += 50) tick(); };
+  const count = (n) => sent.filter((x) => x === n).length;
+  fire('iris:mic', { track: {} });
+  fire('akon:state', { paused: false, track_window: { current_track: { uri: 'a' } } });
+  run(5000, -55); run(500, -30);
+  fire('akon:wake'); fire('akon:phase', { phase: 'listening' });
+  for (let i = 0; i < 3; i++) { run(4000, -55); run(500, -30); }
+  fire('akon:phase', { phase: 'idle' });
+  run(4000, -55); run(500, -30);
+  check('voices while Iris already listens are not misses', count('iris:voice') === 5, count('iris:voice'));
+  const before = count('iris:talking');
+  run(1000, -55); run(500, -30); // still resting after the last hit
+  check('a voice is reported while lowering rests', count('iris:talking') === before + 1, count('iris:talking') - before);
 }
 console.log(failed ? `\n${failed} VOICE LEVEL TEST(S) FAILED` : '\nALL VOICE LEVEL TESTS PASSED');
 process.exit(failed ? 1 : 0);

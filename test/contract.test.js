@@ -36,7 +36,7 @@ check(/\.hidden\s*\{\s*display:\s*none\s*!important/.test(allCss), '.hidden { di
 
 // ---- 2. Script order
 const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1].replace(/^\//, ''));
-const REQUIRED = ['shared/intent.js', 'spotify.js', 'voice.js', 'app.js', 'polish.js', 'iris.js'];
+const REQUIRED = ['shared/intent.js', 'spotify.js', 'hindi.js', 'voice.js', 'app.js', 'polish.js', 'iris.js'];
 const pos = REQUIRED.map((s) => scripts.indexOf(s));
 check(pos.every((p) => p >= 0), `required scripts present (${scripts.join(', ')})`);
 check(pos.every((p, i) => i === 0 || p > pos[i - 1]), 'required scripts in order intent, spotify, voice, app, polish, iris');

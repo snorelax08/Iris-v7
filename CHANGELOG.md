@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased — wake word (2026-12-23)
+
+No new packages, keys or scopes. Tested offline with fakes and in two real voice tests; the changes made after the second one are not tested by voice yet.
+
+- "Iris, pause" said again and again with no reaction (real log): Chrome's recognizer had gone silent and Iris waited 25 s before replacing it. If the microphone hears a voice over the music and no words come within 4 s, it is replaced now, at most once in 15 s. If "Iris" had already been heard, the retry needs only the command. Works only with the echo-cancelled microphone (flags `echoCancel`, `earlyDuck`).
+- Commands spoken while Iris was already listening counted as "voices without Iris", and three of those switched the early lowering off for a minute. They no longer count.
+- When Chrome's final text loses "Iris", its other readings are searched for the command too, and the debug panel lists them.
+- On-device speech recognition (Chrome 139+, flag `localSpeech`): the help drawer offers a one-time download, and Iris then uses it by itself, told to expect "Iris". In the baseline with computer voices over made-up music it got 12 of 12 commands right, online recognition 3 of 12. Without the download, if it fails, or if it stops three times in a row without a word (a damaged download did this), online recognition is used as before. A real voice test (2026-12-23) got "Iris, pause" 2 of 5 times and wrote Kesariya as "case area", so:
+- With on-device recognition, online recognition listens to the same microphone beside it (flag `secondEar`), renewed every 20 s. Fixed commands run on whichever hears them first; a song name waits up to 2 s for the online words, which count only with "Iris" in them or if they sound like the on-device ones (they were sometimes the singing). Not tested with a real voice yet.
+- "Pause pause" is "pause".
+- "Iris pause" heard while you speak counts even if Chrome's final text is only "Iris" or never comes. "Eres" counts as "Iris". "Quesaría" is one word, no longer "quesar a".
+- "Iris" in the middle of a sentence needs a clear command after it. "I love Irish music so much" used to search for "music so much". The price: over singing that Chrome also wrote down, "Iris, Kesariya" needs "play".
+- Second real voice test (2026-12-23): "Iris, pause" in one go works every time; "Iris", wait, "Pause" and Hindi names do not yet. "A iris" counts as "Iris", and "ganaroko", "canaruko", "gana rupo" or "ghana rocco" after it is "gaana roko". With on-device recognition the music goes down only for "Iris", not for every voice.
+- Replay of 24 recordings of a real voice (2026-12-23): after "Iris" and a wait, no English recognizer wrote anything for "Pause", and "Kesariya" and "Tum Hi Ho" came out as "quesaria" and "tu mio" in all of them. The Hindi recognizer reacted to every "Pause" and wrote the names right most of the time. So the online recognizer beside the on-device one now listens in Hindi, and `hindi.js` turns its text into Latin letters. The on-device words go along as another reading, for English titles.
+- The same recordings through that version: 14 of 21 right, twice (8 of 21 before). From what was left: "वायरस", "RS" or "Paris" counts as "Iris" when a clear command follows, "gana rupo" is no longer dropped when the final text loses "Iris", "pause pause" is a clear command everywhere, and Hindi words that arrive before the on-device ones are used.
+- Found by replaying again: the online recognizer was meant to be renewed every 20 s, but each restart of the on-device one cancelled that, so one session ran on until it went silent. A command that Hindi heard first could make the on-device recognizer ignore the next one, or send "pause pause" to the song search.
+- Third real voice test (2026-12-23, evening): all commands worked over music; Iris woke once during ordinary talk. On-device recognition writes "Vision Rx" as "vision iris" for a moment. A bare "Iris" with more than five letters before it now wakes only if it is still there in the final text, the end of a longer Hindi result no longer counts as a new sentence, and a sentence that was already under way is not taken as the command. The debug panel shows the words that woke her.
+- Code review of this change (2026-12-24), reproduced and fixed with fakes only: after the online session ended by itself, its first words were taken for those of the last command, so "Kesariya" could be "case area" again; a microphone slower than 250 ms at page load left Iris without echo cancelling and the Hindi listener; online words more than 1.5 s late ran the command a second time; "pause pause" heard only online went to the song search.
+- Song search: the recognizer's other readings count only when its first one finds no good match. "Kesariya" with "quesaria" as another reading tied with "Que Sería".
+- New `evaluation/wake/`: a repeatable wake word baseline in real Chrome (see its README).
+- `evaluation/wake/record.html` records your own voice for that baseline. The recordings stay on your computer.
+
 ## Unreleased — new design "Wide awake" (2026-12-22)
 
 No new packages, keys or scopes. Backend, parser and search are untouched; voice changes only how the microphone is opened and restarted. Tested offline with fakes; `docs/MANUAL_CHECKS.md` ("Wide awake") still needs a real account, microphone and graphics card.

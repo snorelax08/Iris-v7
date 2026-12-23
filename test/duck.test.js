@@ -69,6 +69,13 @@ const eq = (a, b, w) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new
     e.timers[0].fn(); await e.settle();
     eq(e.calls, ['25q', '70q'], 'calls');
   });
+  await test('a voice with on-device recognition -> only "Iris" lowers the music', async () => {
+    const e = env(); e.playing(); e.ctx.VoiceControl = { isLocal: () => true };
+    e.fire('iris:voice'); await e.settle();
+    eq(e.calls, [], 'calls for a voice');
+    e.fire('akon:wake'); await e.settle();
+    eq(e.calls, ['25q'], 'calls after "Iris"');
+  });
   await test('a voice while paused changes nothing', async () => {
     const e = env(); e.playing(false);
     e.fire('iris:voice'); await e.settle();

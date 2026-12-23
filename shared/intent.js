@@ -42,6 +42,8 @@
 
   function norm(s) {
     return String(s || '')
+      // "quesaría" is one word; the accent used to become a space.
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')
       // Spoken/misheard spellings of "R&B" collapse to one stable token pair.
       .replace(/\br\s*&\s*b\b/gi, ' r b ')
       .replace(/\b(?:rnb|r'n'b|randb|r and b)\b/gi, ' r b ')

@@ -120,6 +120,12 @@
     <h3>Things you can say</h3>
     <p class="drawer-note">“Iris, play Believer”, “Iris, kesariya bajao”, “Iris, pause”, “Iris, next”, “Iris, volume
       up”, “Iris, shuffle on”, “Iris, option two”. Or tap the eye and just say the song.</p>
+    <div id="localSpeech" class="hidden">
+      <h3>Hearing you over music</h3>
+      <p id="localSpeechNote" class="drawer-note" aria-live="polite">Chrome can recognise your voice on this computer, which hears “Iris” better
+        while music plays. It needs one download from Google. Online recognition keeps helping with song names.</p>
+      <button id="localSpeechBtn" class="btn secondary" type="button">Download</button>
+    </div>
     <h3>Keyboard</h3>
     <p class="drawer-note">Space plays or pauses, the left and right arrows skip, L starts listening.</p>
     <h3>Recent commands</h3>
@@ -163,6 +169,7 @@
   <script src="verify.js"></script>
   <script src="context.js"></script>
   <script src="spotify.js"></script>
+  <script src="hindi.js"></script>
   <script src="voice.js"></script>
   <script src="voicelevel.js"></script>
   <script src="duck.js"></script>
