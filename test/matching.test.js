@@ -31,6 +31,7 @@ const CATALOG = [
   T('Tune Jo Na Kaha', 'Mohit Chauhan', 55),
   T('Kesariya (From "Brahmastra")', ['Pritam', 'Arijit Singh', 'Amitabh Bhattacharya'], 80, 'Kesariya (From "Brahmastra")'),
   T('Kesariya - Lofi Flip', 'Lofi Guy', 30),
+  T('Que Sería', 'Anuel AA', 95),
   T('Kesariya Dance Mix', ['Pritam', 'Arijit Singh'], 45),
   T('Believer', 'Imagine Dragons', 88, 'Evolve'),
   T('Believer (Kaskade Remix)', ['Imagine Dragons', 'Kaskade'], 40),
@@ -106,6 +107,9 @@ const cases = [
   ['lonely by akon', { play: 'Lonely', artist: 'Akon' }],
   ['stronger karaoke', { play: 'Stronger (Made Famous By Kanye West)' }],
   ['cassarea', { play: 'Kesariya (From "Brahmastra")' }, { alternatives: ['kesariya'] }],
+  // Real voice 2026-12-23: Hindi and English recognition side by side.
+  ['kesariya', { play: 'Kesariya (From "Brahmastra")' }, { alternatives: ['que seria'] }],
+  ['bilivar', { play: 'Believer' }, { alternatives: ['believer'] }],
   // Must NOT play:
   ['obscure song by nobody', { notPlay: true }], // only a karaoke version exists
   ['what time is it', { notPlay: true }, { implicit: true }],

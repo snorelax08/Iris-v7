@@ -23,7 +23,7 @@ const FILES = {
   '/bench.js': path.join(__dirname, 'bench.js'),
   '/record.html': path.join(__dirname, 'record.html')
 };
-for (const f of ['context.js', 'voice.js', 'voicelevel.js', 'duck.js']) FILES[`/frontend/${f}`] = path.join(ROOT, 'frontend', f);
+for (const f of ['context.js', 'hindi.js', 'voice.js', 'voicelevel.js', 'duck.js']) FILES[`/frontend/${f}`] = path.join(ROOT, 'frontend', f);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.wav': 'audio/wav' };
 
 function report(r) {

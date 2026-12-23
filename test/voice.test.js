@@ -11,6 +11,8 @@ const path = require('path');
 const vm = require('vm');
 
 const VOICE_SRC = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'voice.js'), 'utf8');
+const HINDI_SRC = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'hindi.js'), 'utf8');
+const CONTEXT_SRC = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'context.js'), 'utf8');
 const INTENT_SRC = fs.readFileSync(path.join(__dirname, '..', 'shared', 'intent.js'), 'utf8');
 
 function makeEnv(opts = {}) {
@@ -70,6 +72,7 @@ function makeEnv(opts = {}) {
   const events = [];
   const logs = [];
   const commands = [];
+  const alts = [];
   const listeners = {};
   const ctx = {
     console: { log() {}, warn() {}, info() {}, error() {} },
@@ -95,11 +98,14 @@ function makeEnv(opts = {}) {
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(INTENT_SRC, ctx, { filename: 'intent.js' });
+  if (opts.context) vm.runInContext(CONTEXT_SRC, ctx, { filename: 'context.js' });
+  vm.runInContext(HINDI_SRC, ctx, { filename: 'hindi.js' });
   vm.runInContext(VOICE_SRC, ctx, { filename: 'voice.js' });
   const VC = vm.runInContext('VoiceControl', ctx);
 
   VC.init((command, transcript, alternatives) => {
     commands.push(command);
+    alts.push(alternatives);
     if (!Array.isArray(alternatives)) throw new Error('alternatives must be an array');
     return Promise.resolve();
   });
@@ -120,7 +126,8 @@ function makeEnv(opts = {}) {
 
   const talk = () => (listeners['iris:talking'] || []).forEach((fn) => fn({}));
 
-  return { VC, talk, say, advance, rec, recs, stats, events, logs, commands, flush,
+  return { VC, talk, say, advance, rec, recs, stats, events, logs, commands, alts, flush,
+    meant: (c) => { const i = ctx.AkonIntent.extractIntent(c); return ctx.IrisContext.misheard(i, [], []).type; },
     wakes: () => events.filter((e) => e.name === 'akon:wake').length,
     phases: () => events.filter((e) => e.name === 'akon:phase').map((e) => e.detail.phase),
     lastPhase: () => { const p = events.filter((e) => e.name === 'akon:phase'); return p.length ? p[p.length - 1].detail : null; },
@@ -484,7 +491,7 @@ const tick = () => new Promise((r) => setImmediate(r));
   // ---------------- the online recognizer beside the on-device one
   const both = async (flags) => {
     const track = { readyState: 'live', stop() { this.readyState = 'ended'; } };
-    const e = makeEnv({ speech: { status: 'available' }, flags, getUserMedia: async () => ({ getAudioTracks: () => [track] }) });
+    const e = makeEnv({ speech: { status: 'available' }, flags, context: true, getUserMedia: async () => ({ getAudioTracks: () => [track] }) });
     for (let i = 0; i < 6; i++) { await tick(); e.advance(300); }
     const last = (test) => e.recs.filter((r) => r.running && test(r)).pop();
     e.main = () => last((r) => r.processLocally);
@@ -516,13 +523,55 @@ const tick = () => new Promise((r) => setImmediate(r));
     e.hear(e.main(), 'iris play case area'); await tick(); e.advance(3000); await tick();
     eq(e.commands, ['play kesariya'], 'commands');
   });
+  // What Chrome wrote for the user's own recordings (replay on SEBAS, 2026-12-23).
+  await test('real voice: "Iris" ... "Pause", only the Hindi recognizer reacts ("कैसे") -> pause', async () => {
+    for (const heard of [['कैसे', 'कॉल्स'], ['कैसे', 'पॉज'], ['कैसे', 'कॉल']]) {
+      const e = await both();
+      e.hear(e.main(), 'iris'); e.hear(e.ear(), 'इरिस'); e.advance(2000);
+      e.hear(e.ear(), 'का', false); e.advance(300); e.hear(e.ear(), heard); await tick(); e.advance(3000); await tick();
+      eq(e.commands, ['pause'], heard.join(' / '));
+    }
+  });
+  await test('real voice: Hindi names come from the Hindi recognizer, the English spelling is the other reading', async () => {
+    for (const [device, hindi, want] of [
+      ['a iris play quesaria', 'इरिस प्ले केसरिया', 'play kesariya'],
+      ['ires play tu mío', 'प्ले तुम ही हो', 'play tum hi ho'],
+      ['iris play tu mijo', 'इरिस प्ले तुम ही हो', 'play tum hi ho'],
+      ['iris play believer', 'इरिस प्ले बिलीवर', 'play bilivar']
+    ]) {
+      const e = await both();
+      e.hear(e.main(), device); await tick(); e.advance(600); e.hear(e.ear(), hindi); await tick(); e.advance(3000); await tick();
+      eq(e.commands, [want], device);
+      ok(e.alts[0][0].startsWith('play'), 'the on-device words are not the first other reading');
+    }
+  });
+  await test('real voice: the Hindi recognizer is first with a song -> the on-device words go along', async () => {
+    const e = await both();
+    e.hear(e.main(), 'iris play believer', false); e.hear(e.ear(), 'इरिस प्ले बिलीवर'); await tick(); e.advance(3000); await tick();
+    eq(e.commands, ['play bilivar'], 'commands');
+    ok(e.alts[0].includes('play believer'), 'no "believer" in ' + JSON.stringify(e.alts[0]));
+  });
+  await test('real voice: gaana roko', async () => {
+    for (const [device, hindi] of [['a iris canaroco', null], ['ires', 'इरिस गाना रोको'], ['a iris gana rupo', null], ['iris donna roku', null]]) {
+      const e = await both();
+      e.hear(e.main(), device); if (hindi) e.hear(e.ear(), hindi); await tick(); e.advance(3000); await tick();
+      eq(e.commands.length, 1, device);
+      const meant = e.meant(e.commands[0]);
+      eq(meant, 'pause', device);
+    }
+  });
+  await test('ordinary Hindi talk runs nothing', async () => {
+    const e = await both();
+    for (const t of ['कैसे', 'कैसे हो यार', 'गाना रोको', 'नेक्स्ट', 'वो गाना कॉल पर सुना था']) { e.hear(e.ear(), t); await tick(); e.advance(3000); await tick(); }
+    eq(e.commands, [], 'commands');
+  });
   await test('"iris", then "gunnaroko" on-device and "gaana roko" online -> gaana roko', async () => {
     const e = await both();
     e.hear(e.main(), 'iris'); e.hear(e.ear(), 'eyes'); e.advance(2000);
     e.hear(e.main(), 'gunnaroko', false); e.hear(e.ear(), 'gaana', false); e.advance(500);
-    e.hear(e.main(), 'gunnaroko'); await tick(); eq(e.commands, [], 'early');
+    e.hear(e.main(), 'gunnaroko'); await tick();
     e.advance(500); e.hear(e.ear(), 'gaana roko'); await tick(); e.advance(3000); await tick();
-    eq(e.commands, ['gaana roko'], 'commands');
+    eq(e.commands, ['gunnaroko'], 'once, and app.js takes it as pause');
   });
   await test('online hears "kesariya" without "Iris", on-device "case area" -> kesariya', async () => {
     const e = await both();

@@ -34,6 +34,7 @@ const label = (e) => `${e.track.name} — ${(e.track.artists || []).map((a) => a
 /** Runs queries in parallel batches until the gate says "play". */
 async function searchAndRank(req, search, trace, lyricsOn) {
   const queries = buildSearchQueries(req);
+  const first = { ...req, readings: req.readings.filter((r) => r.label !== 'asr_alt') };
   const pool = new Map(); // track id/uri -> { track, position }
   const dropped = [];
   let ranked = [];
@@ -64,8 +65,15 @@ async function searchAndRank(req, search, trace, lyricsOn) {
     const { kept, dropped: d } = filterTracks([...pool.values()].map((p) => p.track), req);
     const keptIds = new Set(kept.map((t) => t.id || t.uri));
     dropped.splice(0, dropped.length, ...d);
-    ranked = scoreTracks(req, [...pool.values()].filter((p) => keptIds.has(p.track.id || p.track.uri)));
-    decision = pickBestTrack(ranked, req);
+    const entries = [...pool.values()].filter((p) => keptIds.has(p.track.id || p.track.uri));
+    // The recognizer's other readings count only when its first one finds no good match: "Kesariya"
+    // with "quesaria" as another reading tied with the song "Que Sería" (real voice, 2026-12-23).
+    ranked = scoreTracks(first, entries);
+    decision = pickBestTrack(ranked, first);
+    if (decision.action !== 'play') {
+      ranked = scoreTracks(req, entries);
+      decision = pickBestTrack(ranked, req);
+    }
     // Confident: don't spend more round trips. Except for a lyric line (Phase 6): a cover
     // named after the hook wins the first batch, and the real song may only come later.
     if (decision.action === 'play' && !(req.lyric && lyricsOn)) break;

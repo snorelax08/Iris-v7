@@ -57,6 +57,7 @@ const VoiceControl = (() => {
   const LOCAL_PHRASES = ['iris', 'iris pause', 'iris next', 'iris play', 'iris stop', 'pause', 'next', 'stop'];
 
   // The second listener (see startEar).
+  const EAR_LANG = 'hi-IN';      // it writes Hindi names right, and heard "pause" where English heard nothing
   const EAR_RENEW_MS = 20000;    // an online session gets worse the longer it runs
   const EAR_WAIT_MS = 2000;      // how long a song name waits for the online recognizer
   const SAME_MS = 1500;          // both recognizers hear the same words within this time
@@ -311,7 +312,9 @@ const VoiceControl = (() => {
   // ---------------------------------------------------------------- the second listener
   // On-device recognition hears "Iris, pause" over music but not Hindi: "Kesariya" came back as
   // "case area" and "gaana roko" as "gunnaroko" (real voice test, 2026-12-23), which the online
-  // recognizer gets right. So the online one listens to the same microphone track. Fixed commands
+  // recognizer in Hindi gets right (in English it wrote "quesaria" too, replay of a real voice). So
+  // that one listens to the same microphone track, and hindi.js turns its text into Latin letters.
+  // Fixed commands
   // run on whichever hears them first; a song name waits up to EAR_WAIT_MS for the online words.
 
   function startEar() {
@@ -321,7 +324,7 @@ const VoiceControl = (() => {
     let wait = MIN_RESTART_MS;
     r.continuous = true;
     r.interimResults = true;
-    r.lang = LANG;
+    r.lang = EAR_LANG;
     r.maxAlternatives = 4;
     r.onresult = (event) => { if (ear === r) handleEar(event); };
     r.onerror = (event) => {
@@ -357,7 +360,7 @@ const VoiceControl = (() => {
     for (let i = event.resultIndex; i < event.results.length; i++) {
       const res = event.results[i];
       if (!earUtt || earUtt.idx !== i) earUtt = { idx: i, at: Date.now() };
-      earUtt.texts = Array.from(res, (a) => String(a.transcript || '').trim().toLowerCase()).filter(Boolean);
+      earUtt.texts = Array.from(res, (a) => window.IrisHindi.toLatin(a.transcript).toLowerCase()).filter(Boolean);
       earUtt.final = res.isFinal;
       if (!earUtt.texts.length || earUtt.at < commandAt + SAME_MS) continue; // words of a command that already ran
       if (held) {
@@ -387,6 +390,7 @@ const VoiceControl = (() => {
     }
     // A fixed command the on-device recognizer is still finishing beats a song name.
     const command = pending && isControl(pending.cmd) ? pending.cmd : hit.command;
+    const device = pending ? pending.cmd : ''; // English names are right there ("believer", not "bilivar")
     pending = null;
     wakeIdx = -1;
     clearTimeout(settleTimer);
@@ -394,7 +398,7 @@ const VoiceControl = (() => {
     capTimer = null;
     dlog('The online recognizer heard it');
     earCommandAt = Date.now();
-    dispatchCommand(command, texts[0], readings.map((r) => r.command).filter((c) => c && c !== command));
+    dispatchCommand(command, texts[0], [...new Set([device, ...readings.map((r) => r.command)])].filter((c) => c && c !== command));
   }
 
   // The consonants say if two spellings are one sound: "case area" and "kesariya" are "ksr".
@@ -442,7 +446,7 @@ const VoiceControl = (() => {
     clearHeld();
     if (!words) { dispatchCommand(h.command, h.transcript, h.alternatives); return; }
     if (words[0] !== h.command) dlog(`Online recognition heard "${words[0]}", on-device "${h.command}"`);
-    dispatchCommand(words[0], h.transcript, [...new Set(words.slice(1).concat(h.command, h.alternatives))].filter((t) => t !== words[0]));
+    dispatchCommand(words[0], h.transcript, [...new Set([h.command, ...words.slice(1), ...h.alternatives])].filter((t) => t !== words[0]));
   }
 
   // The recognizer's own microphone has no echo cancelling: with music at 70% it heard one endless

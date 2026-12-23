@@ -191,9 +191,9 @@
   // with "pauls / paul's / paul" as the other readings and played Falls. So one reading that
   // sounds like "pause" is enough for a lone word. "Play pose" and "play falls" still play.
   const SOUNDS_LIKE_PAUSE = /^(i )?(pose|paws|response|respon|paul'?s?|caused)$/;
-  // "Gaana roko" came back as one word: "ganaroko", "canaruko", "gunnaroko", or as "ghana rocco"
-  // (real voice tests, 2026-12-23).
-  const SOUNDS_LIKE_GAANA_ROKO = /^(gh?|c|k)[aeiou]+n+[aeiou]* ?r[aeiou]+[ck]+[aeiou]+$/;
+  // "Gaana roko" came back as "ganaroko", "canaruko", "gunnaroko", "ghana rocco", "gana rupo" and
+  // "donna roku" (real voice, 2026-12-23).
+  const SOUNDS_LIKE_GAANA_ROKO = /^(gh?|c|k|d)[aeiou]+n+[aeiou]* ?r[aeiou]+[ckp]+[aeiou]+$/;
   const CONTROLS = ['pause', 'resume', 'next', 'previous', 'restart', 'mute', 'unmute'];
   // `texts` are the words behind `others`. A reading with fewer words only lost some of the name
   // ("next" for "next semester"), so it can't turn the name into a command.

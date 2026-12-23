@@ -12,7 +12,9 @@ No new packages, keys or scopes. Tested offline with fakes and in two real voice
 - "Pause pause" is "pause".
 - "Iris pause" heard while you speak counts even if Chrome's final text is only "Iris" or never comes. "Eres" counts as "Iris". "Quesaría" is one word, no longer "quesar a".
 - "Iris" in the middle of a sentence needs a clear command after it. "I love Irish music so much" used to search for "music so much". The price: over singing that Chrome also wrote down, "Iris, Kesariya" needs "play".
-- Second real voice test (2026-12-23): "Iris, pause" in one go works every time; "Iris", wait, "Pause" and Hindi names do not yet. "A iris" counts as "Iris", and "ganaroko", "canaruko" or "ghana rocco" after it is "gaana roko". With on-device recognition the music goes down only for "Iris", not for every voice.
+- Second real voice test (2026-12-23): "Iris, pause" in one go works every time; "Iris", wait, "Pause" and Hindi names do not yet. "A iris" counts as "Iris", and "ganaroko", "canaruko", "gana rupo" or "ghana rocco" after it is "gaana roko". With on-device recognition the music goes down only for "Iris", not for every voice.
+- Replay of 24 recordings of a real voice (2026-12-23): after "Iris" and a wait, no English recognizer wrote anything for "Pause", and "Kesariya" and "Tum Hi Ho" came out as "quesaria" and "tu mio" in all of them. The Hindi recognizer reacted to every "Pause" and wrote the names right most of the time. So the online recognizer beside the on-device one now listens in Hindi, and `hindi.js` turns its text into Latin letters. The on-device words go along as another reading, for English titles.
+- Song search: the recognizer's other readings count only when its first one finds no good match. "Kesariya" with "quesaria" as another reading tied with "Que Sería".
 - New `evaluation/wake/`: a repeatable wake word baseline in real Chrome (see its README).
 - `evaluation/wake/record.html` records your own voice for that baseline. The recordings stay on your computer.
 
