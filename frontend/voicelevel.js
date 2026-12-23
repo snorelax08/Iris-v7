@@ -26,11 +26,13 @@ const IrisVoiceLevel = (() => {
     let levels = [];
     let over = 0;
     let quietUntil = 0;
+    let hitAt = 0;
     let misses = 0;
     let base = -100;
     return {
       reset() { levels = []; over = 0; },
-      heardIris() { misses = 0; },
+      // "Iris" is recognised after the dip it caused, so a rest that dip started is taken back.
+      heardIris() { misses = 0; quietUntil = Math.min(quietUntil, hitAt + REST_MS); },
       base: () => base,
       feed(db, now) {
         const ready = levels.length >= WARM_UP;
@@ -41,6 +43,7 @@ const IrisVoiceLevel = (() => {
         over = ready && db > Math.max(base + ABOVE_DB, QUIET_DB) ? over + 1 : 0;
         if (over < HOLD || now < quietUntil) return false;
         over = 0;
+        hitAt = now;
         misses++; // until heardIris() says otherwise
         quietUntil = now + (misses >= MISSES ? BACK_OFF_MS : REST_MS);
         if (misses >= MISSES) misses = 0;

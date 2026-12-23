@@ -40,5 +40,12 @@ const voice = () => -35;
   for (let i = 0; i < 8; i++) { r.play(5000, music); n += r.play(1000, voice); r.d.heardIris(); }
   check('every "Iris" keeps it working', n === 8, n);
 }
+{
+  // Two voices without "Iris", then a third that was "Iris": it must not start the minute of rest.
+  const r = room();
+  let n = 0;
+  for (let i = 0; i < 6; i++) { r.play(5000, music); n += r.play(1000, voice); if (i >= 2) r.d.heardIris(); }
+  check('"Iris" on the third dip keeps it working', n === 6, n);
+}
 console.log(failed ? `\n${failed} VOICE LEVEL TEST(S) FAILED` : '\nALL VOICE LEVEL TESTS PASSED');
 process.exit(failed ? 1 : 0);

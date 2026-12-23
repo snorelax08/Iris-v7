@@ -192,9 +192,12 @@
   // sounds like "pause" is enough for a lone word. "Play pose" and "play falls" still play.
   const SOUNDS_LIKE_PAUSE = /^(i )?(pose|paws|response|respon|paul'?s?|caused)$/;
   const CONTROLS = ['pause', 'resume', 'next', 'previous', 'restart', 'mute', 'unmute'];
-  function misheard(intent, others) {
+  // `texts` are the words behind `others`. A reading with fewer words only lost some of the name
+  // ("next" for "next semester"), so it can't turn the name into a command.
+  const wordCount = (t) => t.replace(/^i /, '').split(' ').length;
+  function misheard(intent, others, texts) {
     if (!intent || intent.type !== 'play_song' || !intent.implicit || intent.query.split(' ').length > 2) return intent;
-    const command = (others || []).find((o) => CONTROLS.includes(o.type));
+    const command = (others || []).find((o, i) => CONTROLS.includes(o.type) && wordCount(texts[i]) >= wordCount(intent.query));
     const readings = [intent].concat(intent.query.includes(' ') ? [] : others || []);
     const pause = readings.some((o) => o.type === 'play_song' && o.implicit && SOUNDS_LIKE_PAUSE.test(o.query));
     const type = command ? command.type : pause ? 'pause' : null;

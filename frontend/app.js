@@ -783,7 +783,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // While Iris waits for a song name, a lone word like "pose" is that name.
     const intent = awaiting && Date.now() - awaiting.at < IrisContext.AWAIT_MS
       ? IrisContext.answer(heard, awaiting, Date.now())
-      : IrisContext.misheard(heard, altCommands.map((a) => AkonIntent.extractIntent(a)));
+      : IrisContext.misheard(heard, altCommands.map((a) => AkonIntent.extractIntent(a)), altCommands);
     awaiting = null;
     if (intent.misheard) dlog(`Took "${intent.misheard}" as "${intent.type}"`);
     if (intent.answered) dlog(`Answer to the last question (${intent.answered}): "${intent.query}"`);

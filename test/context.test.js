@@ -165,9 +165,13 @@ for (const [said, alts, want] of [
   ['play pose', ['pause'], 'play_song'],
   ['kesariya', ['kesari', 'kesariya song'], 'play_song'],
   ['tum hi ho', ['stop'], 'play_song'],
+  ['next semester', ['next', 'next semesters'], 'play_song'], // the other reading only lost a word
+  ["don't stop", ['stop'], 'play_song'],
+  ['i pause', ['pause'], 'pause'],
+  ['text it', ['next one'], 'next'],
   ['volume 70', ['pause'], 'volume_set']
 ]) {
-  const got = C.misheard(extractIntent(said), alts.map(extractIntent)).type;
+  const got = C.misheard(extractIntent(said), alts.map(extractIntent), alts).type;
   if (got !== want) fails++;
   console.log(`${got === want ? 'PASS' : 'FAIL'}  misheard: "${said}" [${alts.join(', ')}] -> ${got}`);
 }
