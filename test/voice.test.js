@@ -565,6 +565,22 @@ const tick = () => new Promise((r) => setImmediate(r));
       eq(meant, 'pause', device);
     }
   });
+  await test('real voice: on-device shows "pause pause", Hindi is first with "कैसे" -> "pause", once', async () => {
+    const e = await both();
+    e.hear(e.main(), 'a iris'); e.advance(2000);
+    e.hear(e.main(), 'pause pause', false); e.hear(e.ear(), ['कैसे', 'कॉल्स']); await tick(); e.advance(3000); await tick();
+    eq(e.commands, ['pause'], 'commands');
+  });
+  await test('real voice: a command Hindi ran does not swallow the next one on-device', async () => {
+    const e = await both();
+    const old = e.main();
+    e.hear(old, 'iris next', false); e.hear(e.ear(), 'इरिस नेक्स्ट'); await tick(); eq(e.commands, ['next'], 'first');
+    e.advance(3000); await tick();
+    if (e.main() === old) e.hear(old, 'iris next iris pause'); else e.hear(e.main(), 'iris pause');
+    await tick(); e.advance(3000); await tick();
+    eq(e.commands, ['next', 'pause'], 'commands');
+    ok(e.main() && e.main().processLocally && e.ear(), 'one of the two stopped');
+  });
   await test('real voice, second replay: "Iris" written as something else, or lost', async () => {
     for (const [device, hindi, want] of [
       ['rs pause pause', null, 'pause'],

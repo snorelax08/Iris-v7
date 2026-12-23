@@ -171,7 +171,7 @@ const VoiceControl = (() => {
       recognition.onstart = () => {
         sessionHadError = false;
         running = true;
-        localUtt.idx = -1; // result indices restart with every session
+        localUtt = { idx: -1, at: 0 }; // result indices restart with every session
         startEar();
         everStarted = true;
         touch();
@@ -392,7 +392,7 @@ const VoiceControl = (() => {
       return;
     }
     // A fixed command the on-device recognizer is still finishing beats a song name.
-    const command = pending && isControl(pending.cmd) ? pending.cmd : hit.command;
+    const command = pending && isControl(pending.cmd) ? once(pending.cmd) : hit.command;
     const device = pending ? pending.cmd : ''; // English names are right there ("believer", not "bilivar")
     pending = null;
     wakeIdx = -1;
@@ -401,6 +401,13 @@ const VoiceControl = (() => {
     capTimer = null;
     dlog('The online recognizer heard it');
     earCommandAt = Date.now();
+    // The on-device recognizer may still have this sentence open and add the next one to it, which
+    // ranAlready() would throw away as well (replay of a real voice, 2026-12-23). Start it afresh.
+    if (localUtt.open) {
+      replaceRecognizer();
+      restartDelay = MIN_RESTART_MS;
+      scheduleRestart();
+    }
     dispatchCommand(command, texts[0], [...new Set([device, ...readings.map((r) => r.command)])].filter((c) => c && c !== command));
   }
 
@@ -846,13 +853,14 @@ const VoiceControl = (() => {
   }
 
   // Notes when an utterance began. -> true when the online recognizer already ran its command
-  function ranAlready(idx) {
+  function ranAlready(idx, open) {
     if (localUtt.idx !== idx) localUtt = { idx, at: Date.now() };
+    localUtt.open = open;
     return localUtt.at < earCommandAt + 500;
   }
 
   function handleInterim(text, idx) {
-    if (!text || !enabled || ranAlready(idx)) return;
+    if (!text || !enabled || ranAlready(idx, true)) return;
     // Only a DIFFERENT utterance counts as the follow-up to a wake: "eris" waking the eye
     // must not turn the rest of that same sentence ("eris is a goddess") into a command.
     const followUp = awake() && idx !== wakeIdx;
@@ -891,7 +899,7 @@ const VoiceControl = (() => {
   }
 
   function handleFinal(transcripts, idx) {
-    if (ranAlready(idx)) return;
+    if (ranAlready(idx, false)) return;
     let lastInterimCmd = '';
     let seenCmd = ''; // the command in the longest text seen while they spoke
     if (pending && pending.idx === idx) {
