@@ -9,7 +9,7 @@ node evaluation\wake\run.js $env:TEMP\iris-clips "music=20"
 ```
 
 - `music=20`: made-up music 20 dB below the voice, which is about what a real log showed with echo cancelling on. `music=5` is a bad case.
-- `local=1` uses Chrome's on-device recognizer, without it the online one. `lang=en-US` changes the language.
+- `local=1` uses Chrome's on-device recognizer, without it the online one. On-device runs have the online one beside it, as in Iris; `ear=0` leaves it out. `lang=en-US` changes the language.
 - `order=reverse` plays the clips backwards and `fresh=1` starts a new recognizer for each, to tell a hard voice from a recognizer that has listened too long.
 - The on-device runs show a button to click once for the language download. Set `PROFILE` to a folder to keep that download for the next run.
 - Printed: how often it woke, how often the right command came out, false wakes, and the time from the start of the clip to the wake.

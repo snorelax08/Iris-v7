@@ -160,6 +160,7 @@ const intentCases = [
   ['agla gana chalu karo', 'next'], ['pichla gana chalu karo', 'previous'], ['dobara chalu karo', 'restart'], ['shuffle chalu karo', 'shuffle_on'],
   ['gana ruko', 'pause'], ['gano ruko', 'pause'], ['gaane ko roko', 'pause'], ['gana roko', 'pause'],
   ['wapas', 'previous'],
+  ['play quesaría', 'play_song', { query: 'quesaria' }],
   ['kesariya chalu karo', 'play_song', { query: 'kesariya' }], ['gana', 'play_song'], ['wapas aa jao', 'play_song'],
   ['ruk jana nahi bajao', 'play_song'], ['shuru karo bajao kesariya', 'play_song'], ['gaana kesariya chalu karo', 'play_song'],
   ['naya gana chalao', 'play_song'], ['arijit ka gana chalu karo', 'play_song']

@@ -360,6 +360,34 @@ const tick = () => new Promise((r) => setImmediate(r));
     eq(e.commands, ['kesariya'], 'commands');
   });
 
+  // ---------------- real voice test of PR 6 (2026-12-23)
+  await test('heard "i iris pause" while speaking, final only "iris" -> "pause"', async () => {
+    const e = makeEnv();
+    e.say('i iris pause', { final: 'iris' }); await tick();
+    eq(e.commands, ['pause'], 'commands');
+  });
+  await test('heard "iris kesariya" while speaking, final only "iris" -> keeps listening', async () => {
+    const e = makeEnv();
+    e.say('iris kesariya', { final: 'iris' }); await tick();
+    eq(e.commands, [], 'commands');
+    eq(e.lastPhase().phase, 'listening', 'phase');
+  });
+  await test('"a iris", voice at 3 s without words: the window stays open for the new recognizer', async () => {
+    const e = makeEnv();
+    e.say('a iris'); await tick();
+    e.advance(3000); e.talk(); e.advance(4500);
+    eq(e.recs.length, 2, 'recognizers');
+    e.advance(3000);
+    eq(e.lastPhase().phase, 'listening', 'phase');
+    e.setIdx(0); e.say('pause'); await tick();
+    eq(e.commands, ['pause'], 'commands');
+  });
+  await test('"eres" is "Iris"', async () => {
+    const e = makeEnv();
+    e.say('eres pause'); await tick();
+    eq(e.commands, ['pause'], 'commands');
+  });
+
   // ---------------- on-device recognition
   await test('on-device speech installed -> used, and told to expect "Iris"', async () => {
     const e = makeEnv({ speech: { status: 'available' } });
@@ -419,6 +447,106 @@ const tick = () => new Promise((r) => setImmediate(r));
     const e = makeEnv({ speech: { status: 'available' } });
     e.VC.stop(); await tick(); e.advance(1000);
     ok(!e.recs.some((r) => r.running), 'a recognizer is running');
+  });
+
+  // ---------------- the online recognizer beside the on-device one
+  const both = async (flags) => {
+    const track = { readyState: 'live', stop() { this.readyState = 'ended'; } };
+    const e = makeEnv({ speech: { status: 'available' }, flags, getUserMedia: async () => ({ getAudioTracks: () => [track] }) });
+    for (let i = 0; i < 6; i++) { await tick(); e.advance(300); }
+    const last = (test) => e.recs.filter((r) => r.running && test(r)).pop();
+    e.main = () => last((r) => r.processLocally);
+    e.ear = () => last((r) => !r.processLocally);
+    e.hear = (r, words, fin = true) => r._emit(r.results.filter((x) => x && x.isFinal).length, [].concat(words), fin);
+    return e;
+  };
+  await test('both recognizers run on the same track', async () => {
+    const e = await both();
+    ok(e.main() && e.ear(), 'one is missing');
+    ok(e.main().track && e.main().track === e.ear().track, 'track');
+  });
+  await test('flag secondEar off -> only on-device', async () => {
+    const e = await both({ secondEar: false });
+    ok(e.main() && !e.ear(), 'online one runs');
+  });
+  await test('"play case area" on-device, "iris play kesariya" online -> kesariya, once', async () => {
+    const e = await both();
+    e.hear(e.main(), 'iris play', false); e.hear(e.ear(), 'iris play', false); e.advance(500);
+    e.hear(e.main(), 'iris play case area'); await tick();
+    eq(e.commands, [], 'ran before the online words');
+    e.advance(600); e.hear(e.ear(), 'iris play kesariya'); await tick(); e.advance(3000); await tick();
+    eq(e.commands, ['play kesariya'], 'commands');
+  });
+  await test('online first -> runs at once, the on-device final is not a second command', async () => {
+    const e = await both();
+    e.hear(e.main(), 'iris', false); e.hear(e.ear(), 'iris', false); e.advance(500);
+    e.hear(e.ear(), 'iris play kesariya'); await tick(); e.advance(300);
+    e.hear(e.main(), 'iris play case area'); await tick(); e.advance(3000); await tick();
+    eq(e.commands, ['play kesariya'], 'commands');
+  });
+  await test('"iris", then "gunnaroko" on-device and "gaana roko" online -> gaana roko', async () => {
+    const e = await both();
+    e.hear(e.main(), 'iris'); e.hear(e.ear(), 'eyes'); e.advance(2000);
+    e.hear(e.main(), 'gunnaroko', false); e.hear(e.ear(), 'gaana', false); e.advance(500);
+    e.hear(e.main(), 'gunnaroko'); await tick(); eq(e.commands, [], 'early');
+    e.advance(500); e.hear(e.ear(), 'gaana roko'); await tick(); e.advance(3000); await tick();
+    eq(e.commands, ['gaana roko'], 'commands');
+  });
+  await test('the online recognizer is silent -> on-device words run after 2 s', async () => {
+    const e = await both();
+    e.hear(e.main(), 'iris play believer'); await tick(); e.advance(1900); eq(e.commands, [], 'early');
+    e.advance(200); await tick();
+    eq(e.commands, ['play believer'], 'commands');
+  });
+  await test('"next" heard by both skips once; saying it again later skips again', async () => {
+    const e = await both();
+    e.hear(e.main(), 'iris next'); await tick(); eq(e.commands, ['next'], 'at once');
+    e.advance(700); e.hear(e.ear(), 'iris next', false); e.advance(200); e.hear(e.ear(), 'iris next'); await tick();
+    eq(e.commands, ['next'], 'twice');
+    e.advance(4000); e.hear(e.main(), 'iris next'); await tick();
+    eq(e.commands, ['next', 'next'], 'second time');
+  });
+  await test('on-device hears "iris" and no command, online hears "pause" -> pause', async () => {
+    const e = await both();
+    e.hear(e.main(), 'a iris'); e.advance(2500);
+    e.hear(e.ear(), 'pause'); await tick();
+    eq(e.commands, ['pause'], 'commands');
+  });
+  await test('on-device misses "Iris", online has it -> runs', async () => {
+    const e = await both();
+    e.hear(e.main(), 'harris paws'); e.hear(e.ear(), 'iris pause'); await tick();
+    eq(e.commands, ['pause'], 'commands');
+  });
+  await test('ordinary talk in both recognizers runs nothing', async () => {
+    const e = await both();
+    for (const t of ['i love irish music so much', 'can you pause the movie for a second', 'what time is dinner']) {
+      e.hear(e.main(), t); e.hear(e.ear(), t); await tick(); e.advance(3000); await tick();
+    }
+    eq(e.commands, [], 'commands');
+  });
+  await test('the online session is renewed when nobody speaks, not during a command', async () => {
+    const e = await both();
+    const first = e.ear();
+    e.advance(16000); e.hear(e.main(), 'iris'); e.advance(5000);
+    ok(e.ear() === first, 'renewed while listening');
+    e.advance(8000);
+    ok(e.ear() && e.ear() !== first, 'not renewed');
+  });
+  await test('muting stops both and drops a waiting song', async () => {
+    const e = await both();
+    e.hear(e.main(), 'iris play believer'); await tick();
+    e.VC.stop(); e.advance(30000); await tick();
+    ok(!e.recs.some((r) => r.running), 'still running');
+    eq(e.commands, [], 'commands');
+  });
+  await test('online recognizer fails (offline) -> on-device carries on, retry after 8 s', async () => {
+    const e = await both();
+    const r = e.ear();
+    r.onerror({ error: 'network' }); r._end(); e.advance(1000);
+    ok(!e.ear(), 'retried at once');
+    e.hear(e.main(), 'iris play believer'); await tick();
+    eq(e.commands, ['play believer'], 'commands');
+    e.advance(9000); ok(e.ear(), 'no retry');
   });
 
   // ---------------- B2: negatives must NOT wake (interim or final)

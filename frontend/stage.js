@@ -830,7 +830,7 @@
       if (done) btn.remove();
       btn.disabled = false;
       btn.textContent = 'Try again';
-      note.textContent = done ? 'Done. Iris now recognises your voice on this computer.' : 'The download didn’t work. Iris keeps using online recognition.';
+      note.textContent = done ? 'Done. Iris now also recognises your voice on this computer.' : 'The download didn’t work. Iris keeps using online recognition.';
     });
   });
 

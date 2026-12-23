@@ -10,7 +10,7 @@
   navigator.mediaDevices.getUserMedia = async () => new MediaStream([micOut.stream.getAudioTracks()[0].clone()]);
   if (Q.get('lang')) window.AKON_SPEECH_LANG = Q.get('lang');
   const Native = window.SpeechRecognition || window.webkitSpeechRecognition;
-  window.IRIS_FLAGS = { localSpeech: !!Q.get('local') }; // off: the online recognizer
+  window.IRIS_FLAGS = { localSpeech: !!Q.get('local'), secondEar: Q.get('ear') !== '0' }; // off: the online recognizer
   // Duck.js talks to this instead of Spotify: it moves the made-up music's level.
   let volume = 70;
   const duckGain = ac.createGain();

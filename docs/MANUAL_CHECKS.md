@@ -188,5 +188,5 @@ Needs Chrome 139+, a microphone, speakers and Spotify Premium. Not run yet.
 | 2 | Reload | The same line appears by itself, the Download button is gone |
 | 3 | Music at 70% on speakers, "Iris, pause" five times, playing again in between | Pauses at least four times |
 | 4 | The same with "Iris, next", "Iris, volume up", "Iris, play Believer" | At least four of five right |
-| 5 | "Iris, play Kesariya", "Iris, gaana roko", "Iris, play Tum Hi Ho" | As good as before the download. If Hindi names got worse, note what Debug info heard |
+| 5 | "Iris, play Kesariya", "Iris, gaana roko", "Iris, play Tum Hi Ho" | The right song or a pause. Debug info may say "Online recognition heard ..." |
 | 6 | Talk normally for five minutes with music on, say "Irish" once | Iris runs no command |

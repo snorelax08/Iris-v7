@@ -49,12 +49,17 @@ const VoiceControl = (() => {
   // are excluded, and a fuzzy match must be bare or followed by an explicit command
   // ("eris play x" wakes, "eris is a goddess" does not). Tuned against test/voice.test.js.
   const FUZZY_STOP = new Set(['kris', 'cris', 'chris', 'tris', 'pris', 'bris', 'trish', 'idris', 'isis', 'ibis', 'irks', 'iron', 'aries', 'ares']);
-  const FUZZY_JOINED = new Set(['ayris', 'airis', 'ayeris', 'eyris', 'aeris']);
+  const FUZZY_JOINED = new Set(['ayris', 'airis', 'ayeris', 'eyris', 'aeris', 'eres']);
   const FUZZY_SPLIT = [['i', 'wish'], ['eye', 'ris'], ['i', 'ris'], ['ai', 'ris'], ['aye', 'ris']];
   const LEAD_FILLER = new Set(['hey', 'hi', 'ok', 'okay', 'oh', 'yo', 'hello', 'so', 'and']);
 
   // What the on-device recognizer is told to expect.
-  const LOCAL_PHRASES = ['iris', 'iris pause', 'iris next', 'iris play', 'iris stop'];
+  const LOCAL_PHRASES = ['iris', 'iris pause', 'iris next', 'iris play', 'iris stop', 'pause', 'next', 'stop'];
+
+  // The second listener (see startEar).
+  const EAR_RENEW_MS = 20000;    // an online session gets worse the longer it runs
+  const EAR_WAIT_MS = 2000;      // how long a song name waits for the online recognizer
+  const SAME_MS = 1500;          // both recognizers hear the same words within this time
 
   const WINDOW_MS = 8000;        // after a bare "Iris": how long the next utterance counts as the command
   const SETTLE_MS = 1400;        // interim text unchanged this long after the wake word -> close the utterance
@@ -101,6 +106,14 @@ const VoiceControl = (() => {
   let mic = null;               // our own microphone track, with the music filtered out
   let micAsk = 0;               // newest openMic() call
   let micRefused = false;       // the recognizer would not take our track: use its own microphone
+  let ear = null;               // the online recognizer that runs beside the on-device one
+  let earTimer = null;
+  let earUtt = null;            // { idx, at, texts, final }: the newest words it heard
+  let earLastAt = 0;
+  let held = null;              // a song request waiting for the online recognizer
+  let localUtt = { idx: -1, at: 0 }; // the utterance the main recognizer is in, and when it began
+  let commandAt = -1e9;         // when a command last ran
+  let earCommandAt = -1e9;      // when one last ran on the online recognizer's word
   let restartFails = 0;         // start() refusals in a row
   let build = null;             // makes a fresh recognizer (set by init)
   let local = false;            // use Chrome's on-device recognizer
@@ -152,6 +165,8 @@ const VoiceControl = (() => {
       recognition.onstart = () => {
         sessionHadError = false;
         running = true;
+        localUtt.idx = -1; // result indices restart with every session
+        startEar();
         everStarted = true;
         touch();
       };
@@ -285,9 +300,132 @@ const VoiceControl = (() => {
     localAborts = 0;
     dlog(`Speech recognition: ${on ? 'on this device' : 'online'}`);
     replaceRecognizer();
+    if (!on) stopEar();
     if (!enabled) return;
     restartDelay = MIN_RESTART_MS;
     scheduleRestart();
+  }
+
+  // ---------------------------------------------------------------- the second listener
+  // On-device recognition hears "Iris, pause" over music but not Hindi: "Kesariya" came back as
+  // "case area" and "gaana roko" as "gunnaroko" (real voice test, 2026-12-23), which the online
+  // recognizer gets right. So the online one listens to the same microphone track. Fixed commands
+  // run on whichever hears them first; a song name waits up to EAR_WAIT_MS for the online words.
+
+  function startEar() {
+    clearTimeout(earTimer);
+    if (ear || !enabled || !local || !flag('secondEar', true) || !mic || mic.readyState !== 'live') return;
+    const r = new Recognition();
+    let wait = MIN_RESTART_MS;
+    r.continuous = true;
+    r.interimResults = true;
+    r.lang = LANG;
+    r.maxAlternatives = 4;
+    r.onresult = (event) => { if (ear === r) handleEar(event); };
+    r.onerror = (event) => {
+      if (event.error === 'no-speech' || event.error === 'aborted') return;
+      wait = 8000; // offline, for example: the on-device recognizer carries on alone
+      note(`Online recognizer: ${event.error}`, 'warn');
+    };
+    r.onend = () => {
+      if (ear !== r) return;
+      ear = null;
+      earTimer = setTimeout(startEar, wait);
+    };
+    ear = r;
+    earLastAt = Date.now();
+    earTimer = setTimeout(function renew() {
+      if (phase !== 'idle' || held || Date.now() - earLastAt < 3000) { earTimer = setTimeout(renew, 1000); return; }
+      stopEar();
+      startEar();
+    }, EAR_RENEW_MS);
+    try { r.start(mic); } catch (e) { ear = null; clearTimeout(earTimer); earTimer = setTimeout(startEar, 8000); }
+  }
+
+  function stopEar() {
+    clearTimeout(earTimer);
+    const r = ear;
+    ear = null;
+    earUtt = null;
+    if (r) { try { r.abort(); } catch (e) { /* ignore */ } }
+  }
+
+  function handleEar(event) {
+    earLastAt = Date.now();
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const res = event.results[i];
+      if (!earUtt || earUtt.idx !== i) earUtt = { idx: i, at: Date.now() };
+      earUtt.texts = Array.from(res, (a) => String(a.transcript || '').trim().toLowerCase()).filter(Boolean);
+      earUtt.final = res.isFinal;
+      if (!earUtt.texts.length || earUtt.at < commandAt + SAME_MS) continue; // words of a command that already ran
+      if (held) {
+        if (res.isFinal && earWords(held.at)) releaseHeld();
+      } else if (res.isFinal) {
+        earCommand(earUtt.texts);
+      } else {
+        const w = findWake(earUtt.texts[0]);
+        if (w && w.kind === 'exact') enterListening();
+      }
+    }
+  }
+
+  // The online recognizer finished a sentence that the on-device one has not acted on.
+  function earCommand(texts) {
+    const readings = texts.map((t) => {
+      const w = findWake(t);
+      if (w && acceptWake(w)) return { wake: true, command: w.rest, sure: w.kind === 'exact' || clearCommand(w.rest) };
+      const command = awake() ? stripWakeResidue(tidy(t)) : '';
+      return { command, sure: !!command && clearCommand(command) }; // no "Iris" in it: only a clear command
+    });
+    const hit = readings.find((r) => r.command && r.sure);
+    if (!hit) {
+      if (readings.some((r) => r.wake && !r.command)) enterListening();
+      return;
+    }
+    // A fixed command the on-device recognizer is still finishing beats a song name.
+    const command = pending && isControl(pending.cmd) ? pending.cmd : hit.command;
+    pending = null;
+    wakeIdx = -1;
+    clearTimeout(settleTimer);
+    clearTimeout(capTimer);
+    capTimer = null;
+    dlog('The online recognizer heard it');
+    earCommandAt = Date.now();
+    dispatchCommand(command, texts[0], readings.map((r) => r.command).filter((c) => c && c !== command));
+  }
+
+  // -> what it heard in the utterance that began at `since`, without "Iris"; null when nothing
+  function earWords(since) {
+    if (!earUtt || earUtt.at < since - SAME_MS || earUtt.at < commandAt + SAME_MS) return null;
+    const words = earUtt.texts.map((t) => {
+      const w = findWake(t);
+      return w ? (acceptWake(w) ? w.rest : '') : stripWakeResidue(tidy(t));
+    }).filter(Boolean);
+    return words.length ? words : null;
+  }
+
+  // Fixed commands run at once. A song name waits for the online recognizer's spelling.
+  function runCommand(command, transcript, alternatives) {
+    clearHeld();
+    if (!ear || isControl(command)) { dispatchCommand(command, transcript, alternatives); return; }
+    held = { command, transcript, alternatives, at: localUtt.at };
+    if (earUtt && earUtt.final && earWords(held.at)) { releaseHeld(); return; }
+    if (phase === 'listening') armWindow(EAR_WAIT_MS + 500);
+    held.timer = setTimeout(releaseHeld, EAR_WAIT_MS);
+  }
+
+  function clearHeld() {
+    if (held) clearTimeout(held.timer);
+    held = null;
+  }
+
+  function releaseHeld() {
+    const h = held;
+    const words = earWords(h.at);
+    clearHeld();
+    if (!words) { dispatchCommand(h.command, h.transcript, h.alternatives); return; }
+    if (words[0] !== h.command) dlog(`Online recognition heard "${words[0]}", on-device "${h.command}"`);
+    dispatchCommand(words[0], h.transcript, [...new Set(words.slice(1).concat(h.command, h.alternatives))].filter((t) => t !== words[0]));
   }
 
   // The recognizer's own microphone has no echo cancelling: with music at 70% it heard one endless
@@ -479,6 +617,13 @@ const VoiceControl = (() => {
     return rest;
   }
 
+  // Pause, next, volume...: anything but a request for music.
+  function isControl(text) {
+    if (!text || !clearCommand(text)) return false;
+    const i = window.AkonIntent.extractIntent(text);
+    return !/^(play_|discover)/.test(i.type) || i.implicit; // implicit + clear = a misheard "pause"
+  }
+
   // explicitCommand(), or a word Chrome is known to write for "pause" ("pose", "paul").
   function clearCommand(text) {
     if (explicitCommand(text)) return true;
@@ -654,8 +799,14 @@ const VoiceControl = (() => {
     }
   }
 
+  // Notes when an utterance began. -> true when the online recognizer already ran its command
+  function ranAlready(idx) {
+    if (localUtt.idx !== idx) localUtt = { idx, at: Date.now() };
+    return localUtt.at < earCommandAt + 500;
+  }
+
   function handleInterim(text, idx) {
-    if (!text || !enabled) return;
+    if (!text || !enabled || ranAlready(idx)) return;
     // Only a DIFFERENT utterance counts as the follow-up to a wake: "eris" waking the eye
     // must not turn the rest of that same sentence ("eris is a goddess") into a command.
     const followUp = awake() && idx !== wakeIdx;
@@ -694,7 +845,9 @@ const VoiceControl = (() => {
   }
 
   function handleFinal(transcripts, idx) {
+    if (ranAlready(idx)) return;
     let lastInterimCmd = '';
+    let seenCmd = ''; // the command in the longest text seen while they spoke
     if (pending && pending.idx === idx) {
       lastInterimCmd = pending.cmd;
       // Real-account check 2026-12-21: "woh konsa gaana tha tum paas aaye" arrived as "tum
@@ -702,6 +855,7 @@ const VoiceControl = (() => {
       if (tokens(pending.longest).length >= tokens(transcripts[0]).length + 2) {
         dlog(`Chrome's final text is shorter than what it heard while you spoke: "${pending.longest}"`, 'warn');
       }
+      seenCmd = afterWake(pending.longest) || '';
       pending = null;
       clearTimeout(settleTimer);
       clearTimeout(capTimer);
@@ -729,6 +883,8 @@ const VoiceControl = (() => {
         .filter((_, i) => i !== primaryIdx)
         .map((t) => afterWake(t) || t)
         .filter((t) => t && t !== command);
+      // "i iris pause" while they spoke, "iris" in the final (real voice test, 2026-12-23).
+      if (!command && clearCommand(seenCmd)) command = seenCmd;
       if (!command) {
         // Bare "Iris": listen for the command in the next utterance.
         enterListening();
@@ -766,10 +922,11 @@ const VoiceControl = (() => {
     if (idx === wakeIdx) wakeIdx = -1;
     if (!command) return;
 
-    dispatchCommand(command, transcript, alternatives);
+    runCommand(command, transcript, alternatives);
   }
 
   function dispatchCommand(command, transcript, alternatives) {
+    commandAt = Date.now();
     windowUntil = 0;
     clearTimeout(phaseTimer);
 
@@ -845,6 +1002,8 @@ const VoiceControl = (() => {
     clearTimers();
     clearTimeout(recoverTimer);
     stopWatchdog();
+    stopEar();
+    clearHeld();
     closeMic(); // muted means the browser's microphone light goes off
     windowUntil = 0;
     pending = null;
@@ -867,6 +1026,7 @@ const VoiceControl = (() => {
   }
 
   function cancelListening() {
+    clearHeld();
     windowUntil = 0;
     clearTimeout(phaseTimer);
     clearTimeout(settleTimer);
