@@ -46,6 +46,7 @@ Sign out and back in once first: Phase 2 adds the `playlist-read-private` scope,
 | 11 | "Iris, woh movie wala gaana chalao" | Iris asks "Which song do you mean?" and nothing plays. |
 | 12 | "Iris, play more songs like this" | A queue of similar songs plays (Phase 5, see below). |
 | 13 | "Iris, play Stronger", then "Iris, nahi doosra nahi, teesra wala" | Option three plays. |
+| 14 | Music at 70% on speakers: listen for two minutes without speaking, then talk to someone without saying "Iris" | The music does not dip by itself; it dips at most three times for the talking |
 | 14 | "Iris, shuffle on karo" | Shuffle turns on (Phase 3, see below). The log shows `SHUFFLE_ON`, not a song search. |
 
 ## AI integration, Phase 3: verified playback (real Spotify Premium)

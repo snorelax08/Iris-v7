@@ -209,6 +209,7 @@ Iris-v7/
 │   ├── spotify.js
 │   ├── analytics.js
 │   ├── flags.js
+│   ├── voicelevel.js
 │   ├── duck.js
 │   ├── polish.js
 │   ├── palette.js
@@ -237,6 +238,7 @@ Iris-v7/
 │   ├── matching.test.js
 │   ├── contract.test.js
 │   ├── voice.test.js
+│   ├── voicelevel.test.js
 │   ├── duck.test.js
 │   └── smoke/
 ├── docs/
@@ -260,6 +262,7 @@ Iris-v7/
 | `frontend/spotify.js` | Initialises the Spotify player and controls playback. |
 | `frontend/analytics.js` | Initialises PostHog and captures configured product events. |
 | `frontend/stage.js` | Drives the primary Iris interface and interaction states. |
+| `frontend/voicelevel.js` | Notices a voice over the music, so it can be lowered early. |
 | `frontend/duck.js` | Handles volume reduction and restoration while listening. |
 | `frontend/flags.js` | Controls optional frontend features. |
 | `frontend/context.js` | Resolves references and answers to Iris's questions. |
@@ -452,6 +455,7 @@ Run an individual suite with:
 node test/matching.test.js
 node test/contract.test.js
 node test/voice.test.js
+node test/voicelevel.test.js
 node test/duck.test.js
 node test/collections.test.js
 node test/verify.test.js

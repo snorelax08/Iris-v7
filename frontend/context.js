@@ -187,14 +187,17 @@
   }
 
   // One word after "Iris" that Chrome wrote down wrong. "Pause" came back as "pose", "response"
-  // and "i response" over music (real log, 2026-12-23) and played the song Pose. Only a bare
-  // guess at a title changes: "play pose" still plays Pose.
-  const SOUNDS_LIKE_PAUSE = /^(i )?(pose|paws|response|respon)$/;
+  // and "i response" over music (real logs, 2026-12-23) and played the song Pose; "falls" came
+  // with "pauls / paul's / paul" as the other readings and played Falls. So one reading that
+  // sounds like "pause" is enough for a lone word. "Play pose" and "play falls" still play.
+  const SOUNDS_LIKE_PAUSE = /^(i )?(pose|paws|response|respon|paul'?s?|caused)$/;
   const CONTROLS = ['pause', 'resume', 'next', 'previous', 'restart', 'mute', 'unmute'];
   function misheard(intent, others) {
     if (!intent || intent.type !== 'play_song' || !intent.implicit || intent.query.split(' ').length > 2) return intent;
     const command = (others || []).find((o) => CONTROLS.includes(o.type));
-    const type = command ? command.type : SOUNDS_LIKE_PAUSE.test(intent.query) ? 'pause' : null;
+    const readings = [intent].concat(intent.query.includes(' ') ? [] : others || []);
+    const pause = readings.some((o) => o.type === 'play_song' && o.implicit && SOUNDS_LIKE_PAUSE.test(o.query));
+    const type = command ? command.type : pause ? 'pause' : null;
     return type ? Object.assign({}, command || { intent: 'PAUSE', confidence: 0.8 }, { type, misheard: intent.query }) : intent;
   }
 

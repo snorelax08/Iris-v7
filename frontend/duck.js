@@ -11,6 +11,8 @@
  *    after 12 s at most.
  *  - Never restore over a volume command: "volume 40" / "unmute" / the dock slider set
  *    their own level, so the saved level is dropped instead of restored.
+ *  - A voice over the music (`iris:voice`, voicelevel.js) lowers it early. Without "Iris" within
+ *    2.5 s it goes back up.
  *  - "volume up/down" are relative, so the level is restored FIRST and the command then
  *    reads the real level (the SDK handles setVolume/getVolume in order).
  * Only listens to existing akon:* events; touches nothing else. Flag: duck.
@@ -18,12 +20,14 @@
 const IrisDuck = (() => {
   const LEVEL = 25;
   const MAX_MS = 12000;
+  const EARLY_MS = 2500;
   const NO_RESTORE = new Set(['volume_set', 'unmute']);
 
   let active = false;
   let prev = null;
   let gen = 0;
   let timer = null;
+  let early = false; // lowered for a voice, "Iris" not recognised yet
   let playing = false;
 
   const flag = () => {
@@ -32,6 +36,8 @@ const IrisDuck = (() => {
   };
   const dlog = (m, l) => { try { window.AkonDebug && window.AkonDebug.log(m, l); } catch (e) { /* ignore */ } };
   const ctl = () => (typeof SpotifyController !== 'undefined' ? SpotifyController : null);
+
+  const levelChanged = () => { try { window.dispatchEvent(new CustomEvent('iris:level')); } catch (e) { /* ignore */ } };
 
   async function duck() {
     const c = ctl();
@@ -44,9 +50,10 @@ const IrisDuck = (() => {
     active = true;
     prev = v;
     clearTimeout(timer);
-    timer = setTimeout(() => release('timeout'), MAX_MS);
+    timer = setTimeout(() => release(early ? 'no "Iris"' : 'timeout'), early ? EARLY_MS : MAX_MS);
     try {
       await c.setVolume(LEVEL, { quiet: true });
+      levelChanged();
       dlog(`Lowered music ${v}% -> ${LEVEL}% while listening`);
     } catch (e) {
       active = false;
@@ -58,6 +65,7 @@ const IrisDuck = (() => {
   function release(reason, restore = true) {
     gen++;
     clearTimeout(timer);
+    early = false;
     if (!active) return Promise.resolve(null);
     active = false;
     const p = prev;
@@ -68,7 +76,7 @@ const IrisDuck = (() => {
       return Promise.resolve(null);
     }
     dlog(`Restored music to ${p}% (${reason})`);
-    return Promise.resolve(c.setVolume(p, { quiet: true })).catch(() => {}).then(() => p);
+    return Promise.resolve(c.setVolume(p, { quiet: true })).catch(() => {}).then(() => { levelChanged(); return p; });
   }
 
   const on = (name, fn) => {
@@ -81,7 +89,18 @@ const IrisDuck = (() => {
     const track = st.track_window && st.track_window.current_track;
     playing = !!track && !st.paused;
   });
-  on('akon:wake', () => { duck(); });
+  on('iris:voice', () => {
+    if (active || !playing) return;
+    early = true;
+    duck();
+  });
+  on('akon:wake', () => {
+    early = false;
+    if (active) { // already lowered for the voice: stay down for the command
+      clearTimeout(timer);
+      timer = setTimeout(() => release('timeout'), MAX_MS);
+    } else duck();
+  });
   on('akon:phase', ({ phase, command }) => {
     if (phase === 'thinking') {
       let type = null;

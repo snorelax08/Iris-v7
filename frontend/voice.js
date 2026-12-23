@@ -247,6 +247,7 @@ const VoiceControl = (() => {
       const track = stream.getAudioTracks()[0];
       if (ask !== micAsk || !enabled) { track.stop(); return false; } // muted or asked again meanwhile
       mic = track;
+      emit('iris:mic', { track });
       const on = !track.getSettings || track.getSettings().echoCancellation;
       dlog(`Microphone: echo cancelling ${on ? 'on' : 'not available on this device'}`);
       return true;
@@ -259,7 +260,7 @@ const VoiceControl = (() => {
 
   function closeMic() {
     micAsk++;
-    if (mic) mic.stop();
+    if (mic) { mic.stop(); emit('iris:mic', { track: null }); }
     mic = null;
   }
 

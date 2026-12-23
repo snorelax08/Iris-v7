@@ -18,7 +18,7 @@ one very big line: the song name, your own words while you speak, or what Iris n
 | `frontend/icon.svg`, `icon-192.png`, `icon-512.png` | "Sound iris": an iris made of sound bars. The SVG has fewer, thicker bars so it reads at tab size. |
 
 Script order: `flags.js`, `analytics.js`, Spotify SDK, `intent.js`, `verify.js`, `context.js`, `spotify.js`,
-`voice.js`, `duck.js`, `app.js`, `polish.js`, `palette.js`, `eye.js`, `stage.js`, `iris.js`.
+`voice.js`, `voicelevel.js`, `duck.js`, `app.js`, `polish.js`, `palette.js`, `eye.js`, `stage.js`, `iris.js`.
 `stage.js` must come before `iris.js`: it decides whether the 2D eye is needed.
 
 ## What the eye means
@@ -90,6 +90,7 @@ button only lights up when Spotify's own state says so. Log out uses the existin
 | `fuzzyWake` | `true` | Fuzzy wake matching (exact wake words still work) |
 | `nearMiss` | `true` | The "Almost heard" line (misses are still logged) |
 | `duck` | `true` | Lowering music while listening |
+| `earlyDuck` | `true` | Lowering it as soon as a voice is heard |
 | `coldStart` | `true` | `/auth/status` retries + "Waking the server" |
 | `eye3d` | `true` | The 3D eye (the 2D one is used) |
 | `tint` | `true` | Colours from the cover (the page stays slate) |
