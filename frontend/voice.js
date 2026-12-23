@@ -323,7 +323,7 @@ const VoiceControl = (() => {
     r.maxAlternatives = 4;
     r.onresult = (event) => { if (ear === r) handleEar(event); };
     r.onerror = (event) => {
-      if (event.error === 'no-speech' || event.error === 'aborted') return;
+      if (event.error === 'no-speech' || ear !== r) return;
       wait = 8000; // offline, for example: the on-device recognizer carries on alone
       note(`Online recognizer: ${event.error}`, 'warn');
     };
@@ -359,7 +359,7 @@ const VoiceControl = (() => {
       earUtt.final = res.isFinal;
       if (!earUtt.texts.length || earUtt.at < commandAt + SAME_MS) continue; // words of a command that already ran
       if (held) {
-        if (res.isFinal && earWords(held.at)) releaseHeld();
+        if (res.isFinal && earWords(held.at, held.command)) releaseHeld();
       } else if (res.isFinal) {
         earCommand(earUtt.texts);
       } else {
@@ -394,12 +394,24 @@ const VoiceControl = (() => {
     dispatchCommand(command, texts[0], readings.map((r) => r.command).filter((c) => c && c !== command));
   }
 
-  // -> what it heard in the utterance that began at `since`, without "Iris"; null when nothing
-  function earWords(since) {
+  // The consonants say if two spellings are one sound: "case area" and "kesariya" are "ksr".
+  function soundsAlike(a, b) {
+    const bones = (t) => tokens(t).join('').replace(/[aeiouyh]/g, '').replace(/[cq]/g, 'k').replace(/z/g, 's').replace(/(.)\1+/g, '$1');
+    const x = bones(a);
+    const y = bones(b);
+    return lev(x, y) <= Math.max(x.length, y.length) / 2;
+  }
+
+  // -> what it heard in the utterance that began at `since`, without "Iris"; null when nothing.
+  // Without "Iris" the words must sound like `heard`: over loud music it sent back the singing
+  // instead of "play believer" (SEBAS, 2026-12-23).
+  function earWords(since, heard) {
     if (!earUtt || earUtt.at < since - SAME_MS || earUtt.at < commandAt + SAME_MS) return null;
     const words = earUtt.texts.map((t) => {
       const w = findWake(t);
-      return w ? (acceptWake(w) ? w.rest : '') : stripWakeResidue(tidy(t));
+      if (w) return acceptWake(w) ? w.rest : '';
+      const words = stripWakeResidue(tidy(t));
+      return soundsAlike(words, heard) ? words : '';
     }).filter(Boolean);
     return words.length ? words : null;
   }
@@ -407,9 +419,11 @@ const VoiceControl = (() => {
   // Fixed commands run at once. A song name waits for the online recognizer's spelling.
   function runCommand(command, transcript, alternatives) {
     clearHeld();
+    const twice = /^(.+?)(?: \1)+$/.exec(command); // "pause pause"
+    if (twice && isControl(twice[1])) command = twice[1];
     if (!ear || isControl(command)) { dispatchCommand(command, transcript, alternatives); return; }
     held = { command, transcript, alternatives, at: localUtt.at };
-    if (earUtt && earUtt.final && earWords(held.at)) { releaseHeld(); return; }
+    if (earUtt && earUtt.final && earWords(held.at, held.command)) { releaseHeld(); return; }
     if (phase === 'listening') armWindow(EAR_WAIT_MS + 500);
     held.timer = setTimeout(releaseHeld, EAR_WAIT_MS);
   }
@@ -421,7 +435,7 @@ const VoiceControl = (() => {
 
   function releaseHeld() {
     const h = held;
-    const words = earWords(h.at);
+    const words = earWords(h.at, h.command);
     clearHeld();
     if (!words) { dispatchCommand(h.command, h.transcript, h.alternatives); return; }
     if (words[0] !== h.command) dlog(`Online recognition heard "${words[0]}", on-device "${h.command}"`);

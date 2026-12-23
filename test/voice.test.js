@@ -492,6 +492,30 @@ const tick = () => new Promise((r) => setImmediate(r));
     e.advance(500); e.hear(e.ear(), 'gaana roko'); await tick(); e.advance(3000); await tick();
     eq(e.commands, ['gaana roko'], 'commands');
   });
+  await test('online hears "kesariya" without "Iris", on-device "case area" -> kesariya', async () => {
+    const e = await both();
+    e.hear(e.main(), 'iris'); e.advance(2500);
+    e.hear(e.main(), 'case area'); e.hear(e.ear(), 'kesariya'); await tick(); e.advance(3000); await tick();
+    eq(e.commands, ['kesariya'], 'commands');
+  });
+  for (const [good, singing] of [
+    ['play believer', 'hold me close under the falling stars'],
+    ['play believer', 'hold me close under the falling stars we will virus play believer'],
+    ['play kesariya', 'tum hi ho ab tum hi ho']
+  ]) {
+    await test(`online hears singing ("${singing}"), on-device "${good}" -> the on-device words (SEBAS, 2026-12-23)`, async () => {
+      const e = await both();
+      e.hear(e.main(), 'iris ' + good); e.hear(e.ear(), singing); await tick(); e.advance(3000); await tick();
+      eq(e.commands, [good], 'commands');
+    });
+  }
+  await test('"pause pause" -> pause, "next next" -> next once, "play bye bye bye" is a song', async () => {
+    const e = await both();
+    e.hear(e.main(), 'iris pause pause'); await tick(); e.advance(4000);
+    e.hear(e.main(), 'iris next next'); await tick(); e.advance(4000);
+    e.hear(e.main(), 'iris play bye bye bye'); await tick(); e.advance(3000); await tick();
+    eq(e.commands, ['pause', 'next', 'play bye bye bye'], 'commands');
+  });
   await test('the online recognizer is silent -> on-device words run after 2 s', async () => {
     const e = await both();
     e.hear(e.main(), 'iris play believer'); await tick(); e.advance(1900); eq(e.commands, [], 'early');

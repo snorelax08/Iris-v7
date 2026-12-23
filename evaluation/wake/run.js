@@ -27,7 +27,9 @@ function report(r) {
   if (r.error) { console.log(r.error); return; }
   // The same reading of misheard words as app.js.
   const meant = (c) => IrisContext.misheard(extractIntent(c.command), c.alts.map((a) => extractIntent(a)), c.alts).type;
-  const right = (row) => row.commands.some((c) => meant(c) === row.want);
+  // For a song, only words that were in the clip: "play falling stars" is not "play Believer".
+  const said = (row, c) => row.want !== 'play_song' || extractIntent(c.command).query.split(' ').every((w) => row.text.toLowerCase().includes(w));
+  const right = (row) => row.commands.some((c) => meant(c) === row.want && said(row, c));
   console.log(JSON.stringify(r.info));
   for (const music of [...new Set(r.rows.map((x) => x.music))]) {
     const rows = r.rows.filter((x) => x.music === music);
