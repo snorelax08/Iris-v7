@@ -601,6 +601,49 @@ const tick = () => new Promise((r) => setImmediate(r));
     for (let i = 0; i < 6; i++) { e.main()._end(); e.advance(6000); await tick(); }
     ok(e.ear() && e.ear() !== first, 'one session for 36 s');
   });
+  await test('the online session ended by itself after a command -> its first words still count', async () => {
+    const e = await both();
+    e.hear(e.main(), 'iris pause'); e.hear(e.ear(), 'इरिस पॉज'); await tick(); e.advance(4000); await tick();
+    e.ear()._end(); e.advance(7000); await tick();
+    e.hear(e.main(), 'iris play case area'); await tick(); e.advance(600); e.hear(e.ear(), 'इरिस प्ले केसरिया'); await tick(); e.advance(4000); await tick();
+    eq(e.commands, ['pause', 'play kesariya'], 'commands');
+  });
+  await test('slow microphone at page load -> both recognizers still get its track', async () => {
+    const track = { readyState: 'live', stop() { this.readyState = 'ended'; } };
+    let open;
+    const asked = new Promise((r) => { open = r; });
+    const e = makeEnv({ speech: { status: 'available' }, context: true, getUserMedia: () => asked.then(() => ({ getAudioTracks: () => [track] })) });
+    await tick(); e.advance(2000); await tick();
+    ok(!e.recs.some((r) => r.running), 'started without the track');
+    open(); for (let i = 0; i < 4; i++) { await tick(); e.advance(300); }
+    const running = e.recs.filter((r) => r.running);
+    eq(running.length, 2, 'recognizers');
+    ok(running.every((r) => r.track === track), 'one has no track');
+  });
+  await test('online words that come late do not run the command again; a new command still runs', async () => {
+    for (const lag of [800, 1700, 4000]) {
+      const e = await both();
+      e.hear(e.main(), 'iris next'); await tick(); e.advance(lag); await tick();
+      e.hear(e.ear(), 'इरिस', false); e.hear(e.ear(), 'इरिस नेक्स्ट'); await tick(); e.advance(3000); await tick();
+      eq(e.commands, ['next'], `${lag} ms late`);
+      eq(e.wakes(), 0, `woke again, ${lag} ms late`);
+    }
+    const f = await both();
+    f.hear(f.main(), 'iris next'); await tick(); f.advance(1700); f.hear(f.ear(), 'इरिस'); f.advance(200); f.hear(f.ear(), 'नेक्स्ट'); await tick();
+    eq(f.commands, ['next'], 'late in two parts');
+    const g = await both();
+    g.hear(g.main(), 'iris next'); await tick(); g.advance(1700); g.hear(g.ear(), 'इरिस पॉज'); await tick();
+    eq(g.commands, ['next', 'pause'], 'another command');
+    const h = await both();
+    h.hear(h.main(), 'iris next'); h.hear(h.ear(), 'इरिस नेक्स्ट'); await tick(); h.advance(2500); await tick();
+    h.hear(h.ear(), 'इरिस नेक्स्ट'); await tick();
+    eq(h.commands, ['next', 'next'], 'said twice');
+  });
+  await test('"इरिस पॉज पॉज", only online -> pause, not a song search', async () => {
+    const e = await both();
+    e.hear(e.ear(), 'इरिस पॉज पॉज'); await tick();
+    eq(e.commands, ['pause'], 'commands');
+  });
   await test('ordinary talk: "... by vision iris" for a moment does not wake; "add iris" does', async () => {
     const e = await both();
     for (const t of ['blood screening kit marketed by', 'blood screening kit marketed by vision iris', 'blood screening kit marketed by vision rx private']) { e.hear(e.main(), t, false); e.advance(250); }

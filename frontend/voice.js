@@ -62,6 +62,7 @@ const VoiceControl = (() => {
   const EAR_LANG = 'hi-IN';      // it writes Hindi names right, and heard "pause" where English heard nothing
   const EAR_RENEW_MS = 20000;    // an online session gets worse the longer it runs
   const EAR_WAIT_MS = 2000;      // how long a song name waits for the online recognizer
+  const EAR_LATE_MS = 5000;      // on a slow network its words for a command can come this late
   const SAME_MS = 1500;          // both recognizers hear the same words within this time
 
   const WINDOW_MS = 8000;        // after a bare "Iris": how long the next utterance counts as the command
@@ -110,11 +111,13 @@ const VoiceControl = (() => {
   let missSuppressed = 0;
   let mic = null;               // our own microphone track, with the music filtered out
   let micAsk = 0;               // newest openMic() call
+  let micPending = 0;           // the openMic() call Chrome has not answered yet
   let micRefused = false;       // the recognizer would not take our track: use its own microphone
   let ear = null;               // the online recognizer that runs beside the on-device one
   let earTimer = null;
   let earUtt = null;            // { idx, at, texts, final }: the newest words it heard
   let earLastAt = 0;
+  let earOwed = null;           // { command, until }: ran on-device before the online recognizer wrote anything
   let held = null;              // a song request waiting for the online recognizer
   let localUtt = { idx: -1, at: 0 }; // the utterance the main recognizer is in, and when it began
   let wokeAt = 0;               // when the command window last opened
@@ -343,6 +346,7 @@ const VoiceControl = (() => {
     };
     ear = r;
     earLastAt = Date.now();
+    if (earUtt) earUtt.idx = -1; // result indices restart: the first words here are new, not those of the last command
     earTimer = setTimeout(function renew() {
       if (phase !== 'idle' || held || Date.now() - earLastAt < 3000) { earTimer = setTimeout(renew, 1000); return; }
       stopEar();
@@ -363,12 +367,20 @@ const VoiceControl = (() => {
     earLastAt = Date.now();
     for (let i = event.resultIndex; i < event.results.length; i++) {
       const res = event.results[i];
-      if (!earUtt || earUtt.idx !== i) earUtt = { idx: i, at: Date.now() };
+      if (!earUtt || earUtt.idx !== i) {
+        earUtt = { idx: i, at: Date.now(), late: earOwed && Date.now() < earOwed.until ? earOwed.command : null };
+      }
       earUtt.texts = Array.from(res, (a) => window.IrisHindi.toLatin(a.transcript).toLowerCase()).filter(Boolean);
       earUtt.final = res.isFinal;
-      if (!earUtt.texts.length || earUtt.at < commandAt + SAME_MS) continue; // words of a command that already ran
+      if (!earUtt.texts.length) continue;
+      if (earUtt.at < commandAt + SAME_MS) { // words of a command that already ran
+        if (res.isFinal && earOwed) isLate(earUtt.texts, earOwed.command); // they came: the next ones are new
+        continue;
+      }
       if (held) {
         if (res.isFinal && earWords(held.at, held.command)) releaseHeld();
+      } else if (earUtt.late && (!res.isFinal || isLate(earUtt.texts, earUtt.late))) {
+        // Slow network: "next" ran on-device already, and these late words would run it again.
       } else if (res.isFinal) {
         earCommand(earUtt.texts);
       } else {
@@ -378,6 +390,16 @@ const VoiceControl = (() => {
         if (w && w.kind === 'exact' && !sentenceGoesOn) earWake(earUtt.texts[0]);
       }
     }
+  }
+
+  // Are these the words of a command that already ran? A bare "Iris" may be their first part.
+  function isLate(texts, ran) {
+    const w = findWake(texts[0]);
+    const words = once(w ? w.rest : tidy(texts[0]));
+    if (!words) return true;
+    earOwed = null;
+    const type = (t) => window.AkonIntent.extractIntent(t).type;
+    return isControl(ran) ? isControl(words) && type(words) === type(ran) : soundsAlike(words, ran);
   }
 
   function earWake(text) {
@@ -408,7 +430,8 @@ const VoiceControl = (() => {
       return;
     }
     // A fixed command the on-device recognizer is still finishing beats a song name.
-    const command = pending && isControl(pending.cmd) ? once(pending.cmd) : hit.command;
+    const heard = isControl(once(hit.command)) ? once(hit.command) : hit.command; // "pause pause" went to the song search
+    const command = pending && isControl(pending.cmd) ? once(pending.cmd) : heard;
     const device = pending ? pending.cmd : ''; // English names are right there ("believer", not "bilivar")
     pending = null;
     wakeIdx = -1;
@@ -485,7 +508,9 @@ const VoiceControl = (() => {
     if (micRefused || !flag('echoCancel', true) || !md || !md.getUserMedia) return null;
     if (mic && mic.readyState === 'live') return null;
     const ask = ++micAsk;
+    micPending = ask;
     return md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then((stream) => {
+      if (micPending === ask) micPending = 0;
       const track = stream.getAudioTracks()[0];
       if (ask !== micAsk || !enabled) { track.stop(); return false; } // muted or asked again meanwhile
       mic = track;
@@ -494,6 +519,7 @@ const VoiceControl = (() => {
       dlog(`Microphone: echo cancelling ${on ? 'on' : 'not available on this device'}`);
       return true;
     }, (err) => {
+      if (micPending === ask) micPending = 0;
       // The recognizer reports a blocked or missing microphone itself, with the right message.
       dlog(`Microphone: no echo cancelling (${err.name})`, 'warn');
       return ask === micAsk;
@@ -502,6 +528,7 @@ const VoiceControl = (() => {
 
   function closeMic() {
     micAsk++;
+    micPending = 0;
     if (mic) { mic.stop(); emit('iris:mic', { track: null }); }
     mic = null;
   }
@@ -527,7 +554,9 @@ const VoiceControl = (() => {
   function scheduleRestart() {
     clearTimeout(restartTimer);
     restartTimer = setTimeout(async () => {
-      if (!enabled || running) return;
+      // Whoever asked for the microphone starts the session. Starting now, at page load, left Iris
+      // without echo cancelling and without the online recognizer.
+      if (!enabled || running || micPending) return;
       // The track ends when the device goes away (unplugged, Bluetooth): get another one.
       if (mic && mic.readyState !== 'live') {
         const ask = openMic();
@@ -1009,6 +1038,8 @@ const VoiceControl = (() => {
 
   function dispatchCommand(command, transcript, alternatives) {
     commandAt = Date.now();
+    const earHeard = earCommandAt === commandAt || (earUtt && earUtt.at >= localUtt.at - 500);
+    earOwed = ear && !earHeard ? { command, until: commandAt + EAR_LATE_MS } : null;
     windowUntil = 0;
     clearTimeout(phaseTimer);
 
