@@ -63,6 +63,8 @@ const VoiceControl = (() => {
 
   const WINDOW_MS = 8000;        // after a bare "Iris": how long the next utterance counts as the command
   const SETTLE_MS = 1400;        // interim text unchanged this long after the wake word -> close the utterance
+  const FINAL_MS = 700;          // after closing an utterance: how long to wait for the final text ...
+  const FINAL_ONLINE_MS = 2000;  // ... which takes longer over the network
   const MAX_UTTERANCE_MS = 7000; // hard cap once awake (music can keep an utterance open indefinitely)
   const RESPOND_MS = 2200;       // how long the responding ("speaking") phase shows before idle
   const MIN_RESTART_MS = 250;    // B6: never hammer start() back-to-back
@@ -790,6 +792,19 @@ const VoiceControl = (() => {
     if (!enabled || !pending || !pending.cmd || !recognition) return; // B4: never for a bare wake
     dlog('Closing the utterance (no pause detected)');
     try { recognition.stop(); } catch (e) { /* ignore */ }
+    // The on-device recognizer showed "pause" and then never sent a final (SEBAS, 2026-12-23):
+    // run the words we have, on a new recognizer so that a late final can't run them twice.
+    const p = pending;
+    const wait = local ? FINAL_MS : FINAL_ONLINE_MS;
+    if (phase === 'listening') armWindow(wait + 500);
+    settleTimer = setTimeout(() => {
+      if (!enabled || pending !== p) return;
+      dlog('Chrome sent no final text; using what it showed');
+      handleFinal([p.text], p.idx);
+      replaceRecognizer();
+      restartDelay = MIN_RESTART_MS;
+      scheduleRestart();
+    }, wait);
   }
 
   function handleResult(event) {

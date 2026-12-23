@@ -10,7 +10,7 @@ No new packages, keys or scopes. Tested offline with fakes; not yet with a real 
 - On-device speech recognition (Chrome 139+, flag `localSpeech`): the help drawer offers a one-time download, and Iris then uses it by itself, told to expect "Iris". In the baseline with computer voices over made-up music it got 12 of 12 commands right, online recognition 3 of 12. Without the download, if it fails, or if it stops three times in a row without a word (a damaged download did this), online recognition is used as before. A real voice test (2026-12-23) got "Iris, pause" 2 of 5 times and wrote Kesariya as "case area", so:
 - With on-device recognition, online recognition listens to the same microphone beside it (flag `secondEar`), renewed every 20 s. Fixed commands run on whichever hears them first; a song name waits up to 2 s for the online words, which count only with "Iris" in them or if they sound like the on-device ones (they were sometimes the singing). Not tested with a real voice yet.
 - "Pause pause" is "pause".
-- "Iris pause" heard while you speak counts even if Chrome's final text is only "Iris". "Eres" counts as "Iris". "Quesaría" is one word, no longer "quesar a".
+- "Iris pause" heard while you speak counts even if Chrome's final text is only "Iris" or never comes. "Eres" counts as "Iris". "Quesaría" is one word, no longer "quesar a".
 - "Iris" in the middle of a sentence needs a clear command after it. "I love Irish music so much" used to search for "music so much". The price: over singing that Chrome also wrote down, "Iris, Kesariya" needs "play".
 - New `evaluation/wake/`: a repeatable wake word baseline in real Chrome (see its README).
 

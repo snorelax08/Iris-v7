@@ -366,6 +366,27 @@ const tick = () => new Promise((r) => setImmediate(r));
     e.say('i iris pause', { final: 'iris' }); await tick();
     eq(e.commands, ['pause'], 'commands');
   });
+  await test('"iris", then "pause" shown but Chrome never finishes it -> pause, once (SEBAS, 2026-12-23)', async () => {
+    const e = makeEnv();
+    e.say('iris'); await tick(); e.advance(1500);
+    const old = e.rec();
+    old.stop = () => {}; // no final and no end, as the on-device recognizer did
+    e.say('pause pause', { noFinal: true }); e.advance(4000); await tick();
+    eq(e.commands, ['pause'], 'commands');
+    if (old.onresult) old._emit(1, ['pause'], true); // a late final
+    e.advance(1000); await tick();
+    eq(e.commands, ['pause'], 'after a late final');
+    ok(e.rec() !== old && e.rec().running, 'no new recognizer');
+  });
+  await test('a final that comes 0.5 s after closing is used, the recognizer is kept', async () => {
+    const e = makeEnv();
+    const r = e.rec();
+    r.stop = () => {};
+    e.say('iris play kesari', { noFinal: true, at: 0 }); e.advance(1500);
+    r._emit(0, ['iris play kesariya'], true); await tick(); e.advance(2000); await tick();
+    eq(e.commands, ['play kesariya'], 'commands');
+    ok(e.rec() === r, 'replaced');
+  });
   await test('heard "iris kesariya" while speaking, final only "iris" -> keeps listening', async () => {
     const e = makeEnv();
     e.say('iris kesariya', { final: 'iris' }); await tick();
