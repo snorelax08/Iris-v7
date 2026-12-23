@@ -186,6 +186,24 @@
     }
   }
 
+  // One word after "Iris" that Chrome wrote down wrong. "Pause" came back as "pose", "response"
+  // and "i response" over music (real logs, 2026-12-23) and played the song Pose; "falls" came
+  // with "pauls / paul's / paul" as the other readings and played Falls. So one reading that
+  // sounds like "pause" is enough for a lone word. "Play pose" and "play falls" still play.
+  const SOUNDS_LIKE_PAUSE = /^(i )?(pose|paws|response|respon|paul'?s?|caused)$/;
+  const CONTROLS = ['pause', 'resume', 'next', 'previous', 'restart', 'mute', 'unmute'];
+  // `texts` are the words behind `others`. A reading with fewer words only lost some of the name
+  // ("next" for "next semester"), so it can't turn the name into a command.
+  const wordCount = (t) => t.replace(/^i /, '').split(' ').length;
+  function misheard(intent, others, texts) {
+    if (!intent || intent.type !== 'play_song' || !intent.implicit || intent.query.split(' ').length > 2) return intent;
+    const command = (others || []).find((o, i) => CONTROLS.includes(o.type) && wordCount(texts[i]) >= wordCount(intent.query));
+    const readings = [intent].concat(intent.query.includes(' ') ? [] : others || []);
+    const pause = readings.some((o) => o.type === 'play_song' && o.implicit && SOUNDS_LIKE_PAUSE.test(o.query));
+    const type = command ? command.type : pause ? 'pause' : null;
+    return type ? Object.assign({}, command || { intent: 'PAUSE', confidence: 0.8 }, { type, misheard: intent.query }) : intent;
+  }
+
   // ---- Going back across Iris's own plays ----
   // Each Iris play starts a NEW Spotify context (the song's album, an artist, a
   // playlist), and Spotify's "previous" only moves inside the current context. So after
@@ -214,5 +232,5 @@
     return cur.uri === nowUri ? history[history.length - 2] : null;
   }
 
-  return { trackFromState, plan, answer, AWAIT_MS, remember, backTarget, HISTORY_MAX };
+  return { trackFromState, plan, answer, misheard, AWAIT_MS, remember, backTarget, HISTORY_MAX };
 });

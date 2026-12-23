@@ -1,6 +1,6 @@
 // Smoke scenarios: the contract Behaviors from the v6 brief, driven through the real UI.
 module.exports = async function scenarios(browser, h) {
-  const { newPage, check, sleep, text, visible, calls, say, bodyHas, waitFor, shot } = h;
+  const { newPage, check, sleep, text, visible, calls, say, bodyHas, waitFor, shot, eyeLight } = h;
   const has = async (page, sel) => !!(await page.$(sel));
 
   // ---------------------------------------------------------------- signed out
@@ -8,7 +8,7 @@ module.exports = async function scenarios(browser, h) {
     const { page, ctx, state } = await newPage(browser, { loggedIn: false });
     await sleep(400);
     check(await visible(page, '#loginBtn'), 'signed-out: Connect Spotify visible');
-    check(!(await visible(page, '#app')), 'signed-out: #app hidden');
+    check(!(await visible(page, '#app')) && !(await visible(page, '#micBtn')), 'signed-out: #app and the controls hidden');
     check((await text(page, '#phaseCaption')) === 'Connect Spotify to begin', 'signed-out: caption');
     await shot(page, 'desktop-signed-out');
     await page.setViewportSize({ width: 390, height: 844 });
@@ -27,7 +27,7 @@ module.exports = async function scenarios(browser, h) {
       const shown = await waitFor(() => visible(page, '#serverNote'), 2500);
       check(shown, 'cold start: "Waking the server" note shows while /auth/status fails');
       await shot(page, 'desktop-server-waking');
-      const up = await waitFor(() => visible(page, '#app'), 12000);
+      const up = await waitFor(() => visible(page, '#micBtn'), 12000);
       check(up, 'cold start: app appears once /auth/status recovers');
       check(!(await visible(page, '#serverNote')), 'cold start: note hidden after recovery');
     }
@@ -39,7 +39,7 @@ module.exports = async function scenarios(browser, h) {
   for (const vp of [{ width: 1440, height: 900, tag: 'desktop' }, { width: 390, height: 844, tag: 'mobile' }]) {
     const { page, ctx, state } = await newPage(browser, { viewport: vp });
     const T = vp.tag;
-    check(await waitFor(() => visible(page, '#app')), `${T}: app visible when logged in`);
+    check(await waitFor(() => visible(page, '#micBtn')), `${T}: app visible when logged in`);
     check(await waitFor(async () => (await text(page, '#listeningStatus')) === 'Player ready'), `${T}: player ready`);
     check(await waitFor(() => bodyHas(page, 'phase-idle')), `${T}: idle phase after mic start`);
     await sleep(1600); // let the iris texture finish revealing before the screenshot
@@ -208,10 +208,10 @@ module.exports = async function scenarios(browser, h) {
 
     // layout sanity
     const layout = await page.evaluate(() => {
-      const c = document.getElementById('irisCanvas').getBoundingClientRect();
+      const c = document.getElementById('stage').getBoundingClientRect(); // the eye you can tap
       return { w: c.width, h: c.height, hscroll: document.documentElement.scrollWidth > window.innerWidth };
     });
-    check(layout.w > 150 && Math.abs(layout.w - layout.h) < 1, `${T}: eye canvas square and sized (${Math.round(layout.w)}x${Math.round(layout.h)})`);
+    check(layout.w > 150 && Math.abs(layout.w - layout.h) < 1, `${T}: eye square and sized (${Math.round(layout.w)}x${Math.round(layout.h)})`);
     check(!layout.hscroll, `${T}: no horizontal scroll`);
     if (T === 'desktop') check(layout.w >= 500, `${T}: eye fills the stage (>= 500px, got ${Math.round(layout.w)})`);
 
@@ -291,7 +291,7 @@ module.exports = async function scenarios(browser, h) {
   // ---------------------------------------------------------------- Premium required / connecting / near-miss notes
   {
     const { page, ctx, state } = await newPage(browser, {});
-    await waitFor(() => visible(page, '#app'));
+    await waitFor(() => visible(page, '#micBtn'));
     if (await has(page, '#stageNote')) {
       const early = await text(page, '#stageNote');
       check(/Connecting/.test(early) || (await text(page, '#listeningStatus')) === 'Player ready', `notes: connecting-player note before ready ("${early}")`);
@@ -500,14 +500,8 @@ module.exports = async function scenarios(browser, h) {
     const { page, ctx, state } = await newPage(browser, { reducedMotion: 'reduce' });
     await waitFor(() => bodyHas(page, 'phase-idle'));
     await sleep(1500);
-    const lit = await page.evaluate(() => {
-      const c = document.getElementById('irisCanvas');
-      const d = c.getContext('2d').getImageData(c.width / 2 - 100, c.height / 2 - 100, 200, 200).data;
-      let s = 0;
-      for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2];
-      return s / (d.length / 4);
-    });
-    check(lit > 5, `eye: canvas draws the iris (mean ${lit.toFixed(1)})`);
+    const lit = await eyeLight(page);
+    check(lit > 5, `eye: the iris is drawn with reduced motion (spread ${lit.toFixed(1)})`);
     check(state.errors.length === 0, `reduced motion: no page errors ${state.errors.join(' | ')}`);
     await ctx.close();
   }

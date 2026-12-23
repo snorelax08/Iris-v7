@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased — new design "Wide awake" (2026-12-22)
+
+No new packages, keys or scopes. Backend, parser and search are untouched; voice changes only how the microphone is opened and restarted. Tested offline with fakes; `docs/MANUAL_CHECKS.md` ("Wide awake") still needs a real account, microphone and graphics card.
+
+- A 3D eye fills the page (`eye.js`, WebGL2, no library). It blinks between songs, opens wide to listen, looks at the options, half shuts on pause and shuts with the microphone. The 2D eye stays as the fallback.
+- The page takes its colours from the album cover (`palette.js`).
+- The song name is the biggest thing on the page and fits any length (`fit()` in `stage.js`). Your words appear there while you speak.
+- New buttons: shuffle, log out, and a progress bar you can drag. New `SpotifyController.seek(ms)`; `restart()` now uses it.
+- The listen, microphone, full screen, help and log out buttons are icons in the top bar. Recent commands and example phrases moved into the help drawer. The volume slider is behind the speaker button on phones.
+- New icon and favicon ("Sound iris"). Anek Latin font, served from `frontend/fonts/` (SIL Open Font License). Spotify logo that links to the song.
+- Smoother listening: sizing the big words re-measured them 40 times on every update, a quarter of the page's time while you spoke. It now skips updates that change nothing and tries fewer sizes while you speak. The 3D eye holds about 30 frames a second while listening, and draws fewer pixels on a weak graphics card at any time.
+- The music goes down as soon as a voice is heard over it, not a second later when "Iris" is recognised (`voicelevel.js`, flag `earlyDuck`). Without "Iris" it comes back after 2.5 s, and after three such dips in a row it stops guessing for a minute (not when the third one was "Iris"). The loudness limits are set from made-up sound and need a real room.
+- Hindi word order for starting the music: "gaana chalu karo", "gaana wapas chalu karo", "gaana chalao", "wapas chalu karo" resume instead of searching for songs called "gana" (a real log played "Virus Corona"). "Agla gaana chalu karo" is next. "Gaana ruko" and "gaane ko roko" pause, so a misheard "ganon ko" with "gano ruko" as another reading pauses too. "Kesariya chalu karo" is still a song.
+- "Iris, pause" heard as "pose", "paul", "caused" or "response" now pauses instead of playing a song by that name, also when only another reading sounds like it ("falls" with "pauls"), and a lone word or two gives way to a control Chrome offered as another reading (`IrisContext.misheard`), unless that reading only dropped a word: "next semester" with "next" stays a song. "Play pose" and "play falls" still play those songs.
+- Iris listens through a microphone track with echo cancelling, which takes the browser's own music out (flag `echoCancel`, Chrome and Edge 135+). The recognizer's own microphone has none: a real log at 70% volume showed minutes without a word. It falls back to that microphone when a track is refused or not available. Muting lets go of the track. Real Chrome accepts the track; how much better it hears is not measured yet.
+- Iris no longer goes deaf when Chrome's speech recognizer gets stuck. It used to retry the same stuck one until the page was reloaded; now it makes a new one after 25 s without any event, or after three refused starts.
+- The debug panel now says why Iris hears nothing: sound or speech detected, `no-speech`, `aborted`, or `network` (once each until words arrive).
+- Removed: `style.css`, `polish.css`, the progress ring and its `arc` flag, the glass dock.
+- Tests: new `test/palette.test.js` and `test/smoke/page.js`; `npm run smoke -- page` runs one smoke file. Four older smoke checks changed because the page did: "app visible" looks at the microphone button, "eye square" measures the tappable eye, and "iris is drawn" reads a real screenshot.
+
 ## Unreleased — small bug pass (2026-12-22)
 
 No new dependencies or scopes. Tested offline with fakes; the voice table in `docs/MANUAL_CHECKS.md` ("Small bug pass") still needs a real mic and account.

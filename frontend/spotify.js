@@ -345,12 +345,13 @@ const SpotifyController = (() => {
     return ok;
   }
 
-  // Phase 2: "restart" / "ye gaana dobara". SDK seek first (acts on this exact device).
-  async function restart() {
+  // Move to a point in the current song (the progress bar). SDK first: it acts on this exact device.
+  async function seek(ms) {
+    const position = Math.max(0, Math.round(ms));
     if (player) {
       try {
-        await player.seek(0);
-        log('Restarted track via SDK');
+        await player.seek(position);
+        log(`Moved to ${Math.round(position / 1000)} s via SDK`);
         return true;
       } catch (err) {
         log(`SDK seek() failed, falling back to Web API: ${err.message}`, 'warn');
@@ -358,11 +359,14 @@ const SpotifyController = (() => {
     }
     await ensureActiveDevice();
     if (!deviceId) return false;
-    const res = await apiRequest(`https://api.spotify.com/v1/me/player/seek?position_ms=0&device_id=${deviceId}`, {
+    const res = await apiRequest(`https://api.spotify.com/v1/me/player/seek?position_ms=${position}&device_id=${deviceId}`, {
       method: 'PUT'
     });
     return res.ok || res.status === 204;
   }
+
+  // Phase 2: "restart" / "ye gaana dobara".
+  const restart = () => seek(0);
 
   async function pause() {
     if (player) {
@@ -605,6 +609,7 @@ const SpotifyController = (() => {
     playTrack,
     playContext,
     playUris,
+    seek,
     restart,
     pause,
     resume,

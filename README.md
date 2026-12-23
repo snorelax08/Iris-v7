@@ -204,18 +204,20 @@ For a remembered lyric line, the top search results are checked against their ly
 Iris-v7/
 ├── frontend/
 │   ├── index.html
-│   ├── style.css
 │   ├── app.js
 │   ├── voice.js
 │   ├── spotify.js
 │   ├── analytics.js
 │   ├── flags.js
+│   ├── voicelevel.js
 │   ├── duck.js
 │   ├── polish.js
-│   ├── polish.css
+│   ├── palette.js
+│   ├── eye.js
 │   ├── stage.js
 │   ├── stage.css
 │   ├── iris.js
+│   ├── fonts/
 │   ├── manifest.json
 │   └── icon.svg
 ├── backend/
@@ -236,6 +238,7 @@ Iris-v7/
 │   ├── matching.test.js
 │   ├── contract.test.js
 │   ├── voice.test.js
+│   ├── voicelevel.test.js
 │   ├── duck.test.js
 │   └── smoke/
 ├── docs/
@@ -259,11 +262,14 @@ Iris-v7/
 | `frontend/spotify.js` | Initialises the Spotify player and controls playback. |
 | `frontend/analytics.js` | Initialises PostHog and captures configured product events. |
 | `frontend/stage.js` | Drives the primary Iris interface and interaction states. |
+| `frontend/voicelevel.js` | Notices a voice over the music, so it can be lowered early. |
 | `frontend/duck.js` | Handles volume reduction and restoration while listening. |
 | `frontend/flags.js` | Controls optional frontend features. |
 | `frontend/context.js` | Resolves references and answers to Iris's questions. |
 | `frontend/verify.js` | Confirms from player state that an action happened. |
-| `frontend/iris.js` | Renders the animated Iris eye. |
+| `frontend/eye.js` | Draws the 3D eye (WebGL2). |
+| `frontend/palette.js` | Takes the page and eye colours from the album cover. |
+| `frontend/iris.js` | Captions, and the 2D eye used when the 3D one can't run. |
 | `backend/server.js` | Express server, static frontend hosting and API routes. |
 | `backend/auth.js` | Spotify OAuth, token handling and authentication diagnostics. |
 | `backend/music/query.js` | Parses and normalises music search queries. |
@@ -449,6 +455,7 @@ Run an individual suite with:
 node test/matching.test.js
 node test/contract.test.js
 node test/voice.test.js
+node test/voicelevel.test.js
 node test/duck.test.js
 node test/collections.test.js
 node test/verify.test.js

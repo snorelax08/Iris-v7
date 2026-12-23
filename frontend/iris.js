@@ -1,5 +1,8 @@
 /**
- * Iris — the eye (cosmetic only).
+ * Iris — captions, body.phase-* classes, and the 2D eye (cosmetic only).
+ *
+ * The 2D eye is the fallback for eye.js. While body.eye-3d is set its canvas is hidden, has no
+ * size, and is never baked or drawn.
  *
  * Canvas 2D, no dependencies. Only LISTENS to `akon:*` events and pointer movement;
  * it never touches the microphone, Spotify, or the network, and every handler is
@@ -606,7 +609,7 @@
     let text = COPY[phase] || '';
     if (phase === 'off') {
       if (offReason === 'muted') text = 'Microphone off';
-      else if (offReason === 'blocked') text = 'Microphone blocked \u2014 allow it in the address bar, then turn it on below';
+      else if (offReason === 'blocked') text = 'Microphone blocked. Allow it in the address bar, then press Retry';
       else if (offReason === 'no-mic') text = 'No microphone found';
     }
     if (phase === 'speaking' && response) text = response;

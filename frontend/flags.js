@@ -1,5 +1,5 @@
 /**
- * Iris feature flags (v6). Loaded FIRST, before every other app script.
+ * Iris feature flags (v7). Loaded FIRST, before every other app script.
  *
  * Every module reads these defensively — `(window.IRIS_FLAGS || {})` plus its own
  * default — so deleting this file, or a key in it, falls back to safe behaviour.
@@ -12,18 +12,20 @@
     // Voice (voice.js / app.js)
     fuzzyWake: true,    // B2: accept close mishearings of "Iris" on the first 1-3 words
     nearMiss: true,     // B3: show a dim "Almost heard: ..." line under the eye
+    echoCancel: true,   // take the browser's own music out of the microphone (Chrome 135+)
     duck: true,         // B7: lower music to 25% while Iris listens, then restore
+    earlyDuck: true,    // lower it as soon as a voice is heard, before "Iris" is recognised (needs echoCancel)
     coldStart: true,    // B11: retry /auth/status and say "Waking the server..."
 
-    // The Stage UI (stage.js / stage.css)
-    arc: true,          // progress ring around the eye
-    tint: true,         // album-art colour blended into the glow and the ring
-    didYouMean: true,   // tappable "Did you mean" cards
-    firstRun: true,     // 1-2-3 setup chips on first visit
-    ambient: true,      // ambient mode (eye only, screen kept awake)
-    diagnostics: true,  // debug panel lives in a drawer behind the gear icon
+    // The page (stage.js / stage.css)
+    eye3d: true,        // the 3D eye (eye.js); off, or without WebGL2, the 2D eye is used
+    tint: true,         // page and iris take their colours from the album cover
+    didYouMean: true,   // tappable "Did you mean" options
+    firstRun: true,     // 1-2-3 setup steps on first visit
+    ambient: true,      // full-screen eye (screen kept awake)
+    diagnostics: true,  // help and debug drawer behind the ? icon
 
-    // The eye (iris.js frame loop only)
+    // The eye (eye.js and iris.js frame loops)
     eyeThrottle: true   // B10: ~30 fps when idle/off, no drawing while the tab is hidden
   };
   var overrides = {};

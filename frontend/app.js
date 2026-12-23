@@ -779,8 +779,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const commandId = createCommandId();
 
     // Phase 4: a bare reply to Iris's last question is read as its answer.
-    const intent = IrisContext.answer(AkonIntent.extractIntent(command), awaiting, Date.now());
+    const heard = AkonIntent.extractIntent(command);
+    // While Iris waits for a song name, a lone word like "pose" is that name.
+    const intent = awaiting && Date.now() - awaiting.at < IrisContext.AWAIT_MS
+      ? IrisContext.answer(heard, awaiting, Date.now())
+      : IrisContext.misheard(heard, altCommands.map((a) => AkonIntent.extractIntent(a)), altCommands);
     awaiting = null;
+    if (intent.misheard) dlog(`Took "${intent.misheard}" as "${intent.type}"`);
     if (intent.answered) dlog(`Answer to the last question (${intent.answered}): "${intent.query}"`);
     const category = commandCategory(intent.type);
 

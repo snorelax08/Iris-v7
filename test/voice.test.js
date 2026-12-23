@@ -38,8 +38,9 @@ function makeEnv(opts = {}) {
   const stats = { start: 0, stop: 0, abort: 0, throwNext: null };
   class FakeRecognition {
     constructor() { this.running = false; this.results = []; recs.push(this); }
-    start() {
+    start(track) {
       stats.start++;
+      this.track = track;
       if (stats.throwNext) { const name = stats.throwNext; stats.throwNext = null; const e = new Error(name); e.name = name; throw e; }
       if (this.running) { const e = new Error('already started'); e.name = 'InvalidStateError'; throw e; }
       this.running = true;
@@ -82,6 +83,7 @@ function makeEnv(opts = {}) {
     AkonDebug: { log: (m, l) => logs.push(`${l || 'info'}: ${m}`) },
     IRIS_FLAGS: opts.flags || undefined
   };
+  if (opts.getUserMedia) ctx.navigator = { mediaDevices: { getUserMedia: opts.getUserMedia } };
   if (!opts.noRecognition) ctx.webkitSpeechRecognition = FakeRecognition;
   ctx.window = ctx;
   vm.createContext(ctx);
@@ -350,6 +352,19 @@ const tick = () => new Promise((r) => setImmediate(r));
     ok(e.rec().running, 'recognizer not running again');
     eq(e.lastPhase().phase, 'idle', 'phase');
   });
+  await test('the debug log says why nothing is heard, once each until words arrive', async () => {
+    const e = makeEnv();
+    const count = (t) => e.logs.filter((l) => l.includes(t)).length;
+    for (let i = 0; i < 3; i++) {
+      e.rec().onspeechstart();
+      e.rec().onerror({ error: 'no-speech' });
+      e.rec().onerror({ error: 'network' });
+    }
+    eq([count('speech detected'), count('Recognizer: no-speech'), count('Recognizer error: network')], [1, 1, 1], 'log lines');
+    e.say('hello there');
+    e.rec().onerror({ error: 'network' });
+    eq(count('Recognizer error: network'), 2, 'logged again after words arrived');
+  });
   await test('not-allowed -> stays off, reason "blocked", no restart loop', async () => {
     const e = makeEnv();
     e.rec().onerror({ error: 'not-allowed' });
@@ -378,6 +393,28 @@ const tick = () => new Promise((r) => setImmediate(r));
     e.say('iris play believer'); await tick();
     eq(e.commands, ['play believer'], 'commands after watchdog');
   });
+  await test('a recognizer stuck for good is replaced, and Iris hears again', async () => {
+    const e = makeEnv();
+    const stuck = e.rec();
+    stuck.abort = () => { e.stats.abort++; };   // never ends: no onend, and start() keeps throwing
+    e.advance(60000); e.advance(1000);
+    ok(e.rec() !== stuck, 'still using the stuck recognizer');
+    ok(e.rec().running, 'the new recognizer is not running');
+    e.say('iris play believer'); await tick();
+    eq(e.commands, ['play believer'], 'commands');
+    const starts = e.stats.start;
+    stuck.onend && stuck.onend();               // a late event from the old one must change nothing
+    e.advance(1000);
+    eq(e.stats.start, starts, 'restarts caused by the old recognizer');
+  });
+  await test('start() that keeps failing after a session ends -> a new recognizer', async () => {
+    const e = makeEnv();
+    const stuck = e.rec();
+    stuck.start = () => { const err = new Error('x'); err.name = 'InvalidStateError'; throw err; };
+    stuck.abort();
+    e.advance(10000);
+    ok(e.rec() !== stuck && e.rec().running, 'not replaced');
+  });
   await test('manual mute stops everything (no watchdog restarts while muted)', async () => {
     const e = makeEnv();
     e.VC.stop();
@@ -385,6 +422,73 @@ const tick = () => new Promise((r) => setImmediate(r));
     e.advance(180000);
     eq(e.stats.start, before, 'start() while muted');
     eq(e.lastPhase(), { phase: 'off', reason: 'muted' }, 'phase');
+  });
+
+  // ---------------- echo cancelling: our own track instead of the recognizer's microphone
+  const fakeMic = () => {
+    const m = { tracks: [], asked: [] };
+    m.getUserMedia = async (c) => {
+      m.asked.push(c);
+      const t = { readyState: 'live', stop() { this.readyState = 'ended'; }, getSettings: () => ({ echoCancellation: true }) };
+      m.tracks.push(t);
+      return { getAudioTracks: () => [t] };
+    };
+    return m;
+  };
+  await test('listens through an echo-cancelled track, and keeps it across restarts', async () => {
+    const m = fakeMic();
+    const e = makeEnv(m);
+    await tick(); e.advance(10);
+    ok(m.asked[0].audio.echoCancellation === true, 'echoCancellation not asked for');
+    ok(e.rec().track === m.tracks[0], 'track not passed to start()');
+    e.rec().abort(); e.advance(1000); await tick(); e.advance(10);
+    ok(e.rec().running && e.rec().track === m.tracks[0] && m.tracks.length === 1, 'restart did not reuse the track');
+    e.say('iris play believer'); await tick();
+    eq(e.commands, ['play believer'], 'commands');
+  });
+  await test('mute lets go of the microphone; unmute asks again', async () => {
+    const m = fakeMic();
+    const e = makeEnv(m);
+    await tick(); e.advance(10);
+    e.VC.stop();
+    eq(m.tracks[0].readyState, 'ended', 'track after mute');
+    e.advance(10); e.VC.start(); await tick(); e.advance(10);
+    ok(e.rec().running && e.rec().track === m.tracks[1], 'not listening on a new track');
+  });
+  await test('muted while the browser is still asking: nothing starts, the track is let go', async () => {
+    const m = fakeMic();
+    const e = makeEnv(m);
+    e.VC.stop();
+    await tick(); e.advance(1000);
+    eq([e.stats.start, m.tracks[0].readyState], [0, 'ended'], 'starts, track');
+  });
+  await test('no permission for the track -> the recognizer opens the microphone itself', async () => {
+    const e = makeEnv({ getUserMedia: () => Promise.reject(Object.assign(new Error('x'), { name: 'NotAllowedError' })) });
+    await tick(); e.advance(10);
+    ok(e.rec().running && !e.rec().track, 'not started without a track');
+  });
+  await test('recognizer refuses the track -> carries on with its own microphone, not "blocked"', async () => {
+    const m = fakeMic();
+    const e = makeEnv(m);
+    await tick(); e.advance(10);
+    e.rec().onerror({ error: 'service-not-allowed' });
+    e.rec().abort(); e.advance(3000); await tick(); e.advance(10);
+    ok(e.VC.isEnabled() && e.rec().running && !e.rec().track, 'did not fall back');
+    eq(m.tracks[0].readyState, 'ended', 'track');
+  });
+  await test('microphone unplugged -> the next session gets a new track', async () => {
+    const m = fakeMic();
+    const e = makeEnv(m);
+    await tick(); e.advance(10);
+    m.tracks[0].readyState = 'ended';
+    e.rec().abort(); e.advance(1000); await tick(); await tick(); e.advance(10);
+    ok(e.rec().running && e.rec().track === m.tracks[1], 'no new track');
+  });
+  await test('flag echoCancel off -> never asks for a track', async () => {
+    const m = fakeMic();
+    const e = makeEnv(Object.assign(m, { flags: { echoCancel: false } }));
+    await tick(); e.advance(10);
+    ok(e.rec().running && !m.asked.length, 'asked anyway');
   });
 
   // ---------------- B8: listenNow / cancelListening

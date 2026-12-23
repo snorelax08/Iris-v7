@@ -1,5 +1,13 @@
 # TASKS.md — Akon Post-Audit Work
 
+## New design "Wide awake" (2026-12-22)
+
+- [x] 3D eye, cover colours, fitted song names, new icon (code + offline tests)
+- [x] Shuffle button, log out button, drag to seek (code + offline tests)
+- [x] Hinglish start/stop commands from the 2026-12-23 log ("gaana chalu karo", "gaana ruko") (code + offline tests)
+- [ ] `docs/MANUAL_CHECKS.md` "Wide awake" on a real account, microphone and graphics card
+- [ ] Next: wake-word optimization
+
 ## AI integration (plan: rules first + optional free LLM fallback)
 
 ### Done

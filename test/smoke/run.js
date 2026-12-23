@@ -1,5 +1,6 @@
 // Browser smoke test (optional; needs Chromium + Playwright, not part of `npm test`).
 //   npm run smoke            -> runs the contract behaviours headlessly
+//   npm run smoke -- page    -> only test/smoke/page.js (also: scenarios, bugfixes)
 //   SCREENS=1 npm run smoke  -> also writes docs/screens/*.png at 390x844 and 1440x900
 //
 // The REAL frontend is served from disk through Playwright request interception; the
@@ -74,7 +75,7 @@ function collection(body) {
 
 const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
 
-async function newPage(browser, { loggedIn = true, viewport = { width: 1440, height: 900 }, statusFailures = 0, reducedMotion = 'no-preference', firstRunDone = true, init = [] } = {}) {
+async function newPage(browser, { loggedIn = true, viewport = { width: 1440, height: 900 }, statusFailures = 0, reducedMotion = 'no-preference', firstRunDone = true, logoutFails = false, init = [] } = {}) {
   const ctx = await browser.newContext({ viewport, reducedMotion, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   const state = { resolves: [], collections: [], discovers: [], statusCalls: 0, errors: [] };
@@ -107,6 +108,7 @@ async function newPage(browser, { loggedIn = true, viewport = { width: 1440, hei
     if (p === '/auth/token') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ access_token: 'fake-token-' + Date.now() }) });
     if (p === '/auth/device') return route.fulfill({ status: 204, body: '' });
     if (p === '/auth/debug') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ logged_in: loggedIn, device_id: 'fake-device' }) });
+    if (p === '/auth/logout') { state.logouts = (state.logouts || 0) + 1; return route.fulfill({ status: logoutFails ? 500 : 200, contentType: 'application/json', body: '{}' }); }
     if (p === '/auth/login') return route.fulfill({ contentType: 'text/html', body: '<p>login</p>' });
     if (p === '/api/resolve') {
       const body = JSON.parse(req.postData() || '{}');
@@ -165,13 +167,42 @@ async function shot(page, name) {
   await page.screenshot({ path: path.join(SHOT_DIR, `${name}.png`) });
 }
 
-module.exports = { newPage, check, sleep, text, visible, calls, say, bodyHas, waitFor, shot, T };
+// How much the pixels around the middle of the eye differ, from a real screenshot: works for the
+// 3D and the 2D eye. An iris gives a high number, a shut lid or an empty canvas almost nothing.
+async function eyeLight(page) {
+  const box = await page.$eval('#stage', (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, s: r.width * 0.3 }; });
+  return (await pixels(page, { x: box.x - box.s, y: box.y - box.s / 2, width: box.s * 2, height: box.s })).spread;
+}
+// Average brightness (0-255) of the few pixels at a point.
+const light = async (page, { x, y }) => (await pixels(page, { x, y, width: 6, height: 6 })).mean;
+async function pixels(page, clip) {
+  const png = await page.screenshot({ clip });
+  return page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let sum = 0;
+    let sq = 0;
+    for (let i = 0; i < d.length; i += 4) { const v = (d[i] + d[i + 1] + d[i + 2]) / 3; sum += v; sq += v * v; }
+    const n = d.length / 4;
+    return { mean: sum / n, spread: Math.sqrt(sq / n - (sum / n) ** 2) };
+  }, `data:image/png;base64,${png.toString('base64')}`);
+}
+
+module.exports = { newPage, check, sleep, text, visible, calls, say, bodyHas, waitFor, shot, eyeLight, light, T };
 
 async function main() {
   const browser = await chromium.launch();
   try {
-    await require('./scenarios')(browser, module.exports);
-    await require('./bugfixes')(browser, module.exports);
+    const only = process.argv[2]; // e.g. `npm run smoke -- page` runs one file
+    for (const file of ['scenarios', 'bugfixes', 'page']) {
+      if (!only || only === file) await require(`./${file}`)(browser, module.exports);
+    }
   } catch (err) {
     check(false, `harness crashed: ${err.stack || err}`);
   } finally {

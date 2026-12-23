@@ -53,6 +53,27 @@ const eq = (a, b, w) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new
     e.fire('akon:phase', { phase: 'thinking', command: 'pause' }); await e.settle();
     eq(e.calls, ['25q', '70q'], 'after command');
   });
+  await test('a voice lowers the music early; "Iris" keeps it down; the command restores it', async () => {
+    const e = env(); e.playing();
+    e.fire('iris:voice'); await e.settle();
+    eq(e.calls, ['25q'], 'after the voice');
+    e.fire('akon:wake'); await e.settle();
+    eq([e.timers[0].fn, e.timers[1].ms], [null, 12000], 'timers after "Iris"');
+    e.fire('akon:phase', { phase: 'thinking', command: 'pause' }); await e.settle();
+    eq(e.calls, ['25q', '70q'], 'after the command');
+  });
+  await test('a voice without "Iris" -> back up after 2.5 s', async () => {
+    const e = env(); e.playing();
+    e.fire('iris:voice'); await e.settle();
+    eq(e.timers[0].ms, 2500, 'timer');
+    e.timers[0].fn(); await e.settle();
+    eq(e.calls, ['25q', '70q'], 'calls');
+  });
+  await test('a voice while paused changes nothing', async () => {
+    const e = env(); e.playing(false);
+    e.fire('iris:voice'); await e.settle();
+    eq(e.calls, [], 'calls');
+  });
   await test('no duck when paused', async () => {
     const e = env(); e.playing(false);
     e.fire('akon:wake'); await e.settle();
