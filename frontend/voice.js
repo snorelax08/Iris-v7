@@ -104,6 +104,7 @@ const VoiceControl = (() => {
   let restartFails = 0;         // start() refusals in a row
   let build = null;             // makes a fresh recognizer (set by init)
   let local = false;            // use Chrome's on-device recognizer
+  let localAborts = 0;          // on-device sessions aborted in a row, without a word
   const noted = new Set();      // recognizer conditions already logged since words last arrived
 
   const dlog = (msg, level) => window.AkonDebug && window.AkonDebug.log(msg, level);
@@ -177,6 +178,11 @@ const VoiceControl = (() => {
         // "no-speech" and "aborted" are normal/expected in continuous mode — ignore quietly
         if (event.error === 'no-speech' || event.error === 'aborted') {
           if (enabled) note(`Recognizer: ${event.error}`);
+          // A damaged download says "available" but aborts every session (SEBAS, 2026-12-23).
+          if (enabled && local && event.error === 'aborted' && ++localAborts >= 3) {
+            dlog('On-device speech keeps stopping', 'warn');
+            useLocal(false);
+          }
           return;
         }
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
@@ -276,6 +282,7 @@ const VoiceControl = (() => {
   function useLocal(on) {
     if (local === on) return;
     local = on;
+    localAborts = 0;
     dlog(`Speech recognition: ${on ? 'on this device' : 'online'}`);
     replaceRecognizer();
     if (!enabled) return;
@@ -461,6 +468,17 @@ const VoiceControl = (() => {
     }
   }
 
+  // Singing before "Iris" goes on after it: "... iris next song falling stars" is "next song".
+  function dropSinging(rest) {
+    if (explicitCommand(rest)) return rest;
+    const tk = tokens(rest);
+    for (let n = Math.min(3, tk.length); n; n--) {
+      const lead = tk.slice(0, n).join(' ');
+      if (explicitCommand(lead) && window.AkonIntent.extractIntent(lead).type !== 'play_song') return lead;
+    }
+    return rest;
+  }
+
   // explicitCommand(), or a word Chrome is known to write for "pause" ("pose", "paul").
   function clearCommand(text) {
     if (explicitCommand(text)) return true;
@@ -479,7 +497,9 @@ const VoiceControl = (() => {
     const m = WAKE_RE.exec(text);
     if (m) {
       const before = tidy(text.slice(0, m.index));
-      return { kind: allFiller(tokens(before)) ? 'exact' : 'mid', word: m[0], before, rest: collapseLeadingWake(text.slice(m.index + m[0].length)) };
+      const rest = collapseLeadingWake(text.slice(m.index + m[0].length));
+      if (allFiller(tokens(before))) return { kind: 'exact', before, rest };
+      return { kind: 'mid', word: m[0], before, rest: m[0] === 'iris' ? dropSinging(rest) : rest };
     }
     if (!flag('fuzzyWake', true)) return null;
     const tk = tokens(text);
@@ -617,6 +637,7 @@ const VoiceControl = (() => {
     touch();
     clearTimeout(deafTimer);
     deafTimer = null;
+    localAborts = 0;
     noted.clear();
     recovering = false; // results flowing = the recognizer is truly back
     for (let i = event.resultIndex; i < event.results.length; i++) {

@@ -343,7 +343,9 @@ const tick = () => new Promise((r) => setImmediate(r));
   for (const [text, want] of [
     ['hold me close under the falling stars iris pause', 'pause'],
     ['we will never iris play believer', 'play believer'],
-    ['we will never iris next song', 'next song']
+    ['we will never iris next song', 'next song'],
+    ['we will never iris next song falling stars', 'next song'],
+    ['hold iris next songs', 'next']
   ]) {
     await test(`"${text}" -> "${want}"`, async () => {
       const e = makeEnv();
@@ -394,6 +396,19 @@ const tick = () => new Promise((r) => setImmediate(r));
     r.onerror({ error: 'language-not-supported' }); r._end(); e.advance(1000);
     eq(e.rec().processLocally, undefined, 'processLocally');
     ok(e.rec().running, 'not running');
+  });
+  await test('on-device speech aborts again and again (damaged download) -> back to online', async () => {
+    const e = makeEnv({ speech: { status: 'available' } });
+    await tick(); e.advance(500);
+    for (let i = 0; i < 3; i++) { const r = e.rec(); r.onerror({ error: 'aborted' }); if (r.running) r._end(); e.advance(600); }
+    eq(e.rec().processLocally, undefined, 'processLocally');
+    ok(e.rec().running, 'not running');
+  });
+  await test('on-device: aborts with words in between are normal', async () => {
+    const e = makeEnv({ speech: { status: 'available' } });
+    await tick(); e.advance(500);
+    for (let i = 0; i < 5; i++) { const r = e.rec(); e.setIdx(0); e.say('hello there'); r.onerror({ error: 'aborted' }); r._end(); e.advance(600); }
+    ok(e.rec().processLocally === true, 'left on-device');
   });
   await test('flag localSpeech off -> online', async () => {
     const e = makeEnv({ speech: { status: 'available' }, flags: { localSpeech: false } });
