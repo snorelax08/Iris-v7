@@ -14,4 +14,10 @@ node evaluation\wake\run.js $env:TEMP\iris-clips "music=20"
 - The on-device runs show a button to click once for the language download. Set `PROFILE` to a folder to keep that download for the next run.
 - Printed: how often it woke, how often the right command came out, false wakes, and the time from the start of the clip to the wake.
 
-**What it does not show:** computer voices are not people, the music is not a song, and there is no room, speaker or echo. Own recordings can go in the same folder with a line each in `clips.json` (`file`, `voice`, `kind` wake/other, `text`, `want`). Keep recordings of people out of git.
+**What it does not show:** computer voices are not people, the music is not a song, and there is no room, speaker or echo. Own recordings answer that:
+
+```powershell
+node evaluation\wake\run.js $env:USERPROFILE\iris-voice record
+```
+
+Open http://127.0.0.1:8899/record.html in the Chrome window that plays Iris, with its music on and Iris's own microphone off. The page shows 24 lines (about 4 minutes) and saves what the echo-cancelled microphone hears, so the music that is left over is already in the clips: replay them with `music=none`. The clips stay in that folder. Never add recordings of people to git.

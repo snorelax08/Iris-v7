@@ -1,5 +1,6 @@
 // Wake word baseline in real Chrome. Usage:
 //   node evaluation/wake/run.js <clips folder> [query, e.g. "local=1&music=20"] [chrome path]
+//   node evaluation/wake/run.js <clips folder> record     (a page to record your own voice)
 // See README.md in this folder. Needs no Spotify, no .env and no microphone.
 const fs = require('fs');
 const os = require('os');
@@ -11,6 +12,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const clipsDir = path.resolve(process.argv[2] || '');
 const query = process.argv[3] || '';
 const chrome = process.argv[4] || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const recording = query === 'record';
 const { extractIntent } = require(path.join(ROOT, 'shared', 'intent.js'));
 const IrisContext = require(path.join(ROOT, 'frontend', 'context.js'));
 
@@ -18,7 +20,8 @@ const FILES = {
   '/shared/intent.js': path.join(ROOT, 'shared', 'intent.js'),
   '/clips.json': path.join(clipsDir, 'clips.json'),
   '/bench.html': path.join(__dirname, 'bench.html'),
-  '/bench.js': path.join(__dirname, 'bench.js')
+  '/bench.js': path.join(__dirname, 'bench.js'),
+  '/record.html': path.join(__dirname, 'record.html')
 };
 for (const f of ['context.js', 'voice.js', 'voicelevel.js', 'duck.js']) FILES[`/frontend/${f}`] = path.join(ROOT, 'frontend', f);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.wav': 'audio/wav' };
@@ -45,7 +48,24 @@ function report(r) {
   }
 }
 
-const profile = process.env.PROFILE || fs.mkdtempSync(path.join(os.tmpdir(), 'iris-wake-'));
+// One recorded line: a wav file and its entry in clips.json. A line said again replaces the old one.
+function saveClip(req, res) {
+  const q = new URL(req.url, 'http://x').searchParams;
+  const file = `me-${String(Number(q.get('n')) + 1).padStart(2, '0')}.wav`;
+  const parts = [];
+  req.on('data', (d) => parts.push(d)).on('end', () => {
+    fs.mkdirSync(clipsDir, { recursive: true });
+    fs.writeFileSync(path.join(clipsDir, file), Buffer.concat(parts));
+    const list = path.join(clipsDir, 'clips.json');
+    const clips = (fs.existsSync(list) ? JSON.parse(fs.readFileSync(list, 'utf8')) : []).filter((c) => c.file !== file);
+    clips.push({ file, voice: 'me', kind: q.get('want') ? 'wake' : 'other', text: q.get('text'), want: q.get('want') });
+    fs.writeFileSync(list, JSON.stringify(clips.sort((a, b) => (a.file < b.file ? -1 : 1)), null, 1));
+    res.end();
+    console.log(`Saved ${file} "${q.get('text')}"`);
+  });
+}
+
+const profile = recording ? '' : process.env.PROFILE || fs.mkdtempSync(path.join(os.tmpdir(), 'iris-wake-'));
 let browser = null;
 const finish = (code) => { if (browser) browser.kill(); server.close(); process.exit(code); };
 const server = http.createServer((req, res) => {
@@ -61,12 +81,15 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (recording && req.method === 'POST' && url === '/clip') { saveClip(req, res); return; }
   const file = url.startsWith('/clips/') ? path.join(clipsDir, path.basename(url)) : FILES[url];
   if (!file || !fs.existsSync(file)) { res.statusCode = 404; res.end(); return; }
   res.setHeader('Content-Type', TYPES[path.extname(file)] || 'application/octet-stream');
   fs.createReadStream(file).pipe(res);
 });
-server.listen(0, '127.0.0.1', () => {
+server.listen(recording ? 8899 : 0, '127.0.0.1', () => {
+  // Recording needs the Chrome that plays the music: only that one can take its sound out again.
+  if (recording) { console.log('Open http://127.0.0.1:8899/record.html in the Chrome window that plays Iris'); return; }
   browser = spawn(chrome, [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--use-fake-ui-for-media-stream',
     '--autoplay-policy=no-user-gesture-required', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
     ...(process.env.CHROME_ARGS || '').split(' ').filter(Boolean),

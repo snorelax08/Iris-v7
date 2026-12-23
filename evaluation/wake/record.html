@@ -1,0 +1,88 @@
+<!doctype html><meta charset="utf-8"><title>Record your voice for Iris</title>
+<style>
+  body { font: 20px/1.5 system-ui, sans-serif; background: #111; color: #eee; max-width: 760px; margin: 6vh auto; padding: 0 24px; }
+  #say { font-size: 46px; line-height: 1.2; min-height: 170px; margin: 24px 0; }
+  button { font: inherit; padding: 12px 24px; margin-right: 12px; }
+  #level { height: 10px; background: #4c9; width: 0; }
+  small { color: #aaa; }
+</style>
+<h1>Record your voice for Iris</h1>
+<p id="how">1. In the Iris tab, play a song at 70% on your speakers and turn Iris's microphone <b>off</b>.<br>
+2. Come back here and press Start. Say each line when it appears, the way you talk to Iris. It moves on by itself.</p>
+<div id="say"></div>
+<div id="level"></div>
+<p><button id="go">Start</button><button id="again" hidden>Say this line again</button><button id="hold" hidden>Pause recording</button></p>
+<small id="info">The recordings stay in a folder on this computer.</small>
+<script>
+  // [what to show, text for clips.json, wanted command ('' = Iris must stay quiet), seconds, times]
+  const LINES = [
+    ['“Iris, pause”', 'iris pause', 'pause', 5, 2],
+    ['“Iris” … wait a second … “Pause”', 'iris ... pause', 'pause', 7, 4],
+    ['“Iris” … wait a second … “Next”', 'iris ... next', 'next', 7, 2],
+    ['“Iris, gaana roko”', 'iris gaana roko', 'pause', 6, 3],
+    ['“Iris” … wait a second … “Gaana roko”', 'iris ... gaana roko', 'pause', 7, 2],
+    ['“Iris, play Kesariya”', 'iris play kesariya', 'play_song', 6, 3],
+    ['“Iris, play Tum Hi Ho”', 'iris play tum hi ho', 'play_song', 6, 3],
+    ['“Iris, play Channa Mereya”', 'iris play channa mereya', 'play_song', 6, 2],
+    ['“Iris, play Believer”', 'iris play believer', 'play_song', 6, 1],
+    ['Talk normally, as to a friend, until this changes. Don’t say “Iris”.', 'normal talk', '', 30, 2]
+  ];
+  const todo = LINES.flatMap(([show, text, want, secs, times]) => Array.from({ length: times }, (_, i) => ({ show, text, want, secs, take: i + 1 })));
+  const $ = (id) => document.getElementById(id);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let at = 0;
+  let held = false;
+  let chunks = null;
+
+  function wav(parts, rate) {
+    const n = parts.reduce((s, p) => s + p.length, 0);
+    const v = new DataView(new ArrayBuffer(44 + n * 2));
+    const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true);
+    let o = 44;
+    for (const p of parts) for (const x of p) { v.setInt16(o, Math.max(-1, Math.min(1, x)) * 32767, true); o += 2; }
+    return v.buffer;
+  }
+
+  $('again').onclick = () => { at = Math.max(0, at - 1); };
+  $('hold').onclick = () => { held = !held; $('hold').textContent = held ? 'Go on' : 'Pause recording'; };
+  $('go').onclick = async () => {
+    try {
+      // The same microphone settings as voice.js, so the clips are what Chrome's recognizers get.
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      const ac = new AudioContext();
+      const code = 'registerProcessor("tap", class extends AudioWorkletProcessor { process(i) { if (i[0][0]) this.port.postMessage(i[0][0].slice()); return true; } });';
+      await ac.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+      const tap = new AudioWorkletNode(ac, 'tap');
+      let peak = 0;
+      tap.port.onmessage = ({ data }) => { if (chunks) chunks.push(data); for (const x of data) peak = Math.max(peak, Math.abs(x)); };
+      ac.createMediaStreamSource(stream).connect(tap);
+      setInterval(() => { $('level').style.width = `${Math.min(100, peak * 140)}%`; peak = 0; }, 100);
+      $('go').hidden = true; $('how').hidden = true; $('again').hidden = false; $('hold').hidden = false;
+      await wait(3000); // the echo canceller needs a moment to learn the room
+      while (at < todo.length) {
+        while (held) await wait(200);
+        const c = todo[at];
+        const mine = at++;
+        $('info').textContent = `Line ${mine + 1} of ${todo.length}. The recordings stay in a folder on this computer.`;
+        $('say').textContent = c.show;
+        chunks = [];
+        await wait(c.secs * 1000);
+        const parts = chunks;
+        chunks = null;
+        $('say').textContent = '';
+        const q = new URLSearchParams({ n: mine, text: c.text, want: c.want, take: c.take });
+        const res = await fetch('/clip?' + q, { method: 'POST', body: wav(parts, ac.sampleRate) });
+        if (!res.ok) throw new Error('could not save the recording');
+        await wait(700);
+      }
+      stream.getTracks().forEach((t) => t.stop());
+      $('again').hidden = true; $('hold').hidden = true;
+      $('say').textContent = 'Done, thank you. You can close this tab.';
+    } catch (e) {
+      $('say').textContent = `It stopped: ${e.message}. Reload the page to start again.`;
+    }
+  };
+</script>
