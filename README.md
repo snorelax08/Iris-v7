@@ -580,6 +580,10 @@ npm test
 
 Please preserve existing test coverage, document behavioural changes and never commit credentials or local environment files.
 
+## License
+
+Iris's code is released under the [MIT License](LICENSE). It does not cover the Spotify name and logo (`frontend/spotify-logo.png`), which belong to Spotify, or the Anek Latin font, which has its own [SIL Open Font License](frontend/fonts/OFL.txt). Music, album covers and lyrics shown by Iris belong to their owners.
+
 ## Acknowledgements
 
 - [Spotify Developer Platform](https://developer.spotify.com/documentation/web-api)

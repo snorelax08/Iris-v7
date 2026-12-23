@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — licence (2026-12-24)
+
+- Iris is released under the MIT License (`LICENSE`). The README lists what it does not cover: the Spotify name and logo, and the Anek Latin font (SIL Open Font License).
+
 ## Unreleased — wake word (2026-12-23)
 
 No new packages, keys or scopes. Tested offline with fakes and in two real voice tests; the changes made after the second one are not tested by voice yet.

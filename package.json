@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Voice-controlled music assistant that plays songs via the Spotify Web Playback SDK",
   "main": "backend/server.js",
+  "license": "MIT",
   "scripts": {
     "start": "node backend/server.js",
     "dev": "nodemon backend/server.js",
