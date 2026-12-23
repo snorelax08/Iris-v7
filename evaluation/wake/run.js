@@ -1,5 +1,5 @@
 // Wake word baseline in real Chrome. Usage:
-//   node evaluation/wake/run.js <clips folder> [query, e.g. "local=1&boost=5"] [chrome path]
+//   node evaluation/wake/run.js <clips folder> [query, e.g. "local=1&music=20"] [chrome path]
 // See README.md in this folder. Needs no Spotify, no .env and no microphone.
 const fs = require('fs');
 const os = require('os');
@@ -20,7 +20,7 @@ const FILES = {
   '/bench.html': path.join(__dirname, 'bench.html'),
   '/bench.js': path.join(__dirname, 'bench.js')
 };
-for (const f of ['voice.js', 'voicelevel.js', 'duck.js']) FILES[`/frontend/${f}`] = path.join(ROOT, 'frontend', f);
+for (const f of ['context.js', 'voice.js', 'voicelevel.js', 'duck.js']) FILES[`/frontend/${f}`] = path.join(ROOT, 'frontend', f);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.wav': 'audio/wav' };
 
 function report(r) {
@@ -33,11 +33,12 @@ function report(r) {
     const rows = r.rows.filter((x) => x.music === music);
     const wake = rows.filter((x) => x.kind === 'wake');
     const other = rows.filter((x) => x.kind === 'other');
+    const woke = (x) => x.wakeMs !== null || x.commands.length > 0; // a quick final can skip the wake event
     const ms = wake.filter((x) => x.wakeMs !== null).map((x) => x.wakeMs).sort((a, b) => a - b);
-    console.log(`music ${music === 'none' ? 'off' : music + ' dB below the voice'}: woke ${ms.length}/${wake.length}, right command ${wake.filter(right).length}/${wake.length}, ` +
-      `false wakes ${other.filter((x) => x.wakeMs !== null).length}/${other.length}, middle wake time ${ms.length ? ms[ms.length >> 1] + ' ms' : '-'}`);
+    console.log(`music ${music === 'none' ? 'off' : music + ' dB below the voice'}: woke ${wake.filter(woke).length}/${wake.length}, right command ${wake.filter(right).length}/${wake.length}, ` +
+      `false wakes ${other.filter(woke).length}/${other.length}, middle wake time ${ms.length ? ms[ms.length >> 1] + ' ms' : '-'}`);
     for (const x of rows) {
-      if (x.kind === 'wake' ? !right(x) : x.wakeMs !== null) console.log(`   [${x.voice}] "${x.text}" -> ${JSON.stringify(x.commands.map((c) => c.command))} | ${x.log.join(' ; ')}`);
+      if (x.kind === 'wake' ? !right(x) : woke(x)) console.log(`   [${x.voice}] "${x.text}" -> ${JSON.stringify(x.commands.map((c) => c.command))} | ${x.log.join(' ; ')}`);
     }
   }
 }

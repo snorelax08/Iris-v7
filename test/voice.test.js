@@ -36,6 +36,7 @@ function makeEnv(opts = {}) {
   // ---- fake recognizer
   const recs = [];
   const stats = { start: 0, stop: 0, abort: 0, throwNext: null };
+  const speech = opts.speech || null; // { status, installs, phrases } = Chrome's on-device recognition
   class FakeRecognition {
     constructor() { this.running = false; this.results = []; recs.push(this); }
     start(track) {
@@ -85,6 +86,11 @@ function makeEnv(opts = {}) {
     IRIS_FLAGS: opts.flags || undefined
   };
   if (opts.getUserMedia) ctx.navigator = { mediaDevices: { getUserMedia: opts.getUserMedia } };
+  if (speech) {
+    FakeRecognition.available = async () => speech.status;
+    FakeRecognition.install = async () => { if (speech.installs) speech.status = 'available'; return !!speech.installs; };
+    ctx.SpeechRecognitionPhrase = class { constructor(phrase, boost) { this.phrase = phrase; this.boost = boost; } };
+  }
   if (!opts.noRecognition) ctx.webkitSpeechRecognition = FakeRecognition;
   ctx.window = ctx;
   vm.createContext(ctx);
@@ -322,6 +328,83 @@ const tick = () => new Promise((r) => setImmediate(r));
       eq(e.commands, ['play believer'], 'follow-up command');
     });
   }
+
+  // ---------------- "Iris" in the middle of a sentence. On-device recognition writes the singing in
+  // front of it, and "I love Irish music so much" ran as a command (SEBAS baseline, 2026-12-23).
+  for (const text of ['i love irish music so much', 'under the falling stars the iris is spreading again']) {
+    await test(`"${text}" is not a command, and the next sentence isn't either`, async () => {
+      const e = makeEnv();
+      e.say(text); await tick();
+      eq(e.commands, [], 'commands');
+      e.say('what time is dinner'); await tick();
+      eq(e.commands, [], 'next sentence');
+    });
+  }
+  for (const [text, want] of [
+    ['hold me close under the falling stars iris pause', 'pause'],
+    ['we will never iris play believer', 'play believer'],
+    ['we will never iris next song', 'next song']
+  ]) {
+    await test(`"${text}" -> "${want}"`, async () => {
+      const e = makeEnv();
+      e.say(text); await tick();
+      eq(e.commands, [want], 'commands');
+    });
+  }
+  await test('singing, then a bare "Iris", then the command', async () => {
+    const e = makeEnv();
+    e.say('under the falling stars iris'); await tick();
+    e.say('kesariya'); await tick();
+    eq(e.commands, ['kesariya'], 'commands');
+  });
+
+  // ---------------- on-device recognition
+  await test('on-device speech installed -> used, and told to expect "Iris"', async () => {
+    const e = makeEnv({ speech: { status: 'available' } });
+    await tick(); e.advance(500);
+    ok(e.rec().processLocally === true, 'not on-device');
+    ok(e.rec().phrases.some((p) => p.phrase === 'iris'), 'no phrases');
+    ok(e.rec().running, 'not running');
+    e.say('iris pause'); await tick();
+    eq(e.commands, ['pause'], 'commands');
+  });
+  await test('on-device speech not installed -> online, nothing is downloaded by itself', async () => {
+    const speech = { status: 'downloadable', installs: true };
+    const e = makeEnv({ speech });
+    await tick(); e.advance(500);
+    eq(e.rec().processLocally, undefined, 'processLocally');
+    eq(speech.status, 'downloadable', 'status');
+    eq(await e.VC.localSpeech(), 'downloadable', 'localSpeech()');
+  });
+  await test('downloadSpeech() switches to on-device; a failed download stays online', async () => {
+    const e = makeEnv({ speech: { status: 'downloadable', installs: true } });
+    await tick(); e.advance(500);
+    eq(await e.VC.downloadSpeech(), true, 'result'); e.advance(500);
+    ok(e.rec().processLocally === true && e.rec().running, 'not on-device');
+    const f = makeEnv({ speech: { status: 'downloadable', installs: false } });
+    await tick(); f.advance(500);
+    eq(await f.VC.downloadSpeech(), false, 'failed result'); f.advance(500);
+    eq(f.rec().processLocally, undefined, 'processLocally after failure');
+    ok(f.rec().running, 'not running after failure');
+  });
+  await test('on-device speech fails -> back to online', async () => {
+    const e = makeEnv({ speech: { status: 'available' } });
+    await tick(); e.advance(500);
+    const r = e.rec();
+    r.onerror({ error: 'language-not-supported' }); r._end(); e.advance(1000);
+    eq(e.rec().processLocally, undefined, 'processLocally');
+    ok(e.rec().running, 'not running');
+  });
+  await test('flag localSpeech off -> online', async () => {
+    const e = makeEnv({ speech: { status: 'available' }, flags: { localSpeech: false } });
+    await tick(); e.advance(500);
+    eq(e.rec().processLocally, undefined, 'processLocally');
+  });
+  await test('muted while Chrome answers about on-device speech -> stays muted', async () => {
+    const e = makeEnv({ speech: { status: 'available' } });
+    e.VC.stop(); await tick(); e.advance(1000);
+    ok(!e.recs.some((r) => r.running), 'a recognizer is running');
+  });
 
   // ---------------- B2: negatives must NOT wake (interim or final)
   for (const text of ['this is a song', 'it is', 'it was', 'i miss you', 'i risk it all', 'a risk', 'kris kross', 'hi there',

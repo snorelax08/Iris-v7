@@ -53,6 +53,9 @@ const VoiceControl = (() => {
   const FUZZY_SPLIT = [['i', 'wish'], ['eye', 'ris'], ['i', 'ris'], ['ai', 'ris'], ['aye', 'ris']];
   const LEAD_FILLER = new Set(['hey', 'hi', 'ok', 'okay', 'oh', 'yo', 'hello', 'so', 'and']);
 
+  // What the on-device recognizer is told to expect.
+  const LOCAL_PHRASES = ['iris', 'iris pause', 'iris next', 'iris play', 'iris stop'];
+
   const WINDOW_MS = 8000;        // after a bare "Iris": how long the next utterance counts as the command
   const SETTLE_MS = 1400;        // interim text unchanged this long after the wake word -> close the utterance
   const MAX_UTTERANCE_MS = 7000; // hard cap once awake (music can keep an utterance open indefinitely)
@@ -63,6 +66,8 @@ const VoiceControl = (() => {
   const DEAF_MS = 4000;          // a voice in our microphone but no words for this long -> Chrome is stuck
   const DEAF_REST_MS = 15000;    // at most one restart for that reason per this interval
   const MISS_LOG_MS = 1500;      // B3: at most one "no wake word" log line per this interval
+
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
   let recognition = null;
   let enabled = false;          // mic should be running
@@ -89,7 +94,7 @@ const VoiceControl = (() => {
   let captureFails = 0;         // B6: consecutive audio-capture errors
   let recoverTimer = null;
   let missLogAt = 0;
-  let wakeFuzzy = false;        // the wake on wakeIdx was a fuzzy match (not an exact word)
+  let wakeFuzzy = false;        // the wake on wakeIdx was a fuzzy match or in mid-sentence
   let everStarted = false;      // B6: a session has really started since start() (watchdog gate)
   let recovering = false;       // B6: automatic audio-capture retry in flight
   let missSuppressed = 0;
@@ -98,6 +103,7 @@ const VoiceControl = (() => {
   let micRefused = false;       // the recognizer would not take our track: use its own microphone
   let restartFails = 0;         // start() refusals in a row
   let build = null;             // makes a fresh recognizer (set by init)
+  let local = false;            // use Chrome's on-device recognizer
   const noted = new Set();      // recognizer conditions already logged since words last arrived
 
   const dlog = (msg, level) => window.AkonDebug && window.AkonDebug.log(msg, level);
@@ -121,15 +127,18 @@ const VoiceControl = (() => {
   function init(onCommand) {
     onCommandCallback = onCommand;
 
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-    if (!SpeechRecognition) {
+    if (!Recognition) {
       alert('Speech recognition is not supported in this browser. Please use Chrome or Edge.');
       return false;
     }
 
     build = () => {
-      recognition = new SpeechRecognition();
+      recognition = new Recognition();
+      if (local) {
+        recognition.processLocally = true;
+        // Only the on-device recognizer can be told what to expect; the online one refuses phrases.
+        if (window.SpeechRecognitionPhrase) recognition.phrases = LOCAL_PHRASES.map((p) => new window.SpeechRecognitionPhrase(p, 5));
+      }
       recognition.continuous = true;
       // Interim results let the wake word switch the UI to "listening" immediately,
       // instead of only after the whole sentence has been finalized.
@@ -190,6 +199,11 @@ const VoiceControl = (() => {
           setPhase('off', { reason: 'blocked' });
           return;
         }
+        if (local && (event.error === 'language-not-supported' || event.error === 'phrases-not-supported')) {
+          dlog(`On-device speech stopped working (${event.error})`, 'warn');
+          useLocal(false);
+          return;
+        }
         if (event.error === 'audio-capture') {
           // B6: one capture glitch (device switch, Bluetooth reconnect) used to turn the mic
           // off for good. Show "No microphone found", but keep retrying with backoff.
@@ -234,8 +248,39 @@ const VoiceControl = (() => {
       };
     };
     build();
+    localSpeech().then((status) => { if (status === 'available') useLocal(true); });
 
     return true;
+  }
+
+  // Chrome 139+ can recognise speech on this computer. Over music it got 12 of 12 test commands
+  // right where the online recognizer got 3 (SEBAS, computer voices, 2026-12-23). It needs a
+  // download, so it is used only once the user has asked for that.
+  // -> 'available' | 'downloadable' | 'downloading' | 'unavailable'
+  function localSpeech() {
+    if (!flag('localSpeech', true) || !Recognition || !Recognition.available) return Promise.resolve('unavailable');
+    return Recognition.available({ langs: [LANG], processLocally: true }).catch(() => 'unavailable');
+  }
+
+  // Call from a click: Chrome refuses the download otherwise. -> true when it is ready and in use
+  function downloadSpeech() {
+    return Recognition.install({ langs: [LANG], processLocally: true }).then((done) => {
+      if (done) useLocal(true);
+      return done;
+    }, (err) => {
+      dlog(`On-device speech download failed (${err.name})`, 'warn');
+      return false;
+    });
+  }
+
+  function useLocal(on) {
+    if (local === on) return;
+    local = on;
+    dlog(`Speech recognition: ${on ? 'on this device' : 'online'}`);
+    replaceRecognizer();
+    if (!enabled) return;
+    restartDelay = MIN_RESTART_MS;
+    scheduleRestart();
   }
 
   // The recognizer's own microphone has no echo cancelling: with music at 70% it heard one endless
@@ -416,6 +461,12 @@ const VoiceControl = (() => {
     }
   }
 
+  // explicitCommand(), or a word Chrome is known to write for "pause" ("pose", "paul").
+  function clearCommand(text) {
+    if (explicitCommand(text)) return true;
+    return !!window.IrisContext && !!window.IrisContext.misheard(window.AkonIntent.extractIntent(text), [], []).misheard;
+  }
+
   function fuzzyToken(t) {
     const w = t.replace(/['’]s$/, '');
     if (FUZZY_JOINED.has(w)) return true;
@@ -423,11 +474,12 @@ const VoiceControl = (() => {
     return lev(w, 'iris') <= 1 || lev(w, 'irish') <= 1;
   }
 
-  // -> { kind: 'exact'|'fuzzy', before, rest, split } or null (no wake candidate at all)
+  // -> { kind: 'exact'|'mid'|'fuzzy', before, rest, split } or null (no wake candidate at all)
   function findWake(text) {
     const m = WAKE_RE.exec(text);
     if (m) {
-      return { kind: 'exact', before: tidy(text.slice(0, m.index)), rest: collapseLeadingWake(text.slice(m.index + m[0].length)) };
+      const before = tidy(text.slice(0, m.index));
+      return { kind: allFiller(tokens(before)) ? 'exact' : 'mid', word: m[0], before, rest: collapseLeadingWake(text.slice(m.index + m[0].length)) };
     }
     if (!flag('fuzzyWake', true)) return null;
     const tk = tokens(text);
@@ -443,6 +495,9 @@ const VoiceControl = (() => {
   function acceptWake(w) {
     if (!w) return false;
     if (w.kind === 'exact') return true;
+    // Other words came first: singing, or people talking. "... iris pause" is for Iris,
+    // "I love Irish music so much" is not.
+    if (w.kind === 'mid') return w.rest ? clearCommand(w.rest) : w.word === 'iris';
     if (!w.rest) return !w.split;      // bare "eris" yes; bare "i wish" no
     return explicitCommand(w.rest);
   }
@@ -588,7 +643,7 @@ const VoiceControl = (() => {
       if (wakeIdx !== idx) wakeFuzzy = false;
       wakeIdx = idx;
       const w = findWake(text);
-      wakeFuzzy = wakeFuzzy || !!(w && w.kind === 'fuzzy');
+      wakeFuzzy = wakeFuzzy || !!(w && w.kind !== 'exact');
       enterListening();
     } else if (!followUp) {
       return; // not addressed to Iris
@@ -807,6 +862,8 @@ const VoiceControl = (() => {
     stop,
     listenNow,
     cancelListening,
+    localSpeech,
+    downloadSpeech,
     getPhase: () => phase,
     isEnabled: () => enabled && !recovering,
     isBlocked: () => blocked

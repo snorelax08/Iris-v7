@@ -7,6 +7,8 @@ No new packages, keys or scopes. Tested offline with fakes; not yet with a real 
 - "Iris, pause" said again and again with no reaction (real log): Chrome's recognizer had gone silent and Iris waited 25 s before replacing it. If the microphone hears a voice over the music and no words come within 4 s, it is replaced now, at most once in 15 s. If "Iris" had already been heard, the retry needs only the command. Works only with the echo-cancelled microphone (flags `echoCancel`, `earlyDuck`).
 - Commands spoken while Iris was already listening counted as "voices without Iris", and three of those switched the early lowering off for a minute. They no longer count.
 - When Chrome's final text loses "Iris", its other readings are searched for the command too, and the debug panel lists them.
+- On-device speech recognition (Chrome 139+, flag `localSpeech`): the help drawer offers a one-time download, and Iris then uses it by itself, told to expect "Iris". In the baseline with computer voices over made-up music it got 12 of 12 commands right, online recognition 3 of 12. Without the download, or if it fails, online recognition is used as before. Hindi song names on it are not tested yet.
+- "Iris" in the middle of a sentence needs a clear command after it. "I love Irish music so much" used to search for "music so much". The price: over singing that Chrome also wrote down, "Iris, Kesariya" needs "play".
 - New `evaluation/wake/`: a repeatable wake word baseline in real Chrome (see its README).
 
 ## Unreleased — new design "Wide awake" (2026-12-22)
