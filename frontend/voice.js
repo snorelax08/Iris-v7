@@ -716,9 +716,10 @@ const VoiceControl = (() => {
     if (w.kind === 'exact') return true;
     // Other words came first: singing, or people talking. "... iris pause" is for Iris,
     // "I love Irish music so much" is not.
-    // With nothing after it yet and the text not final, only near the front ("add iris", "it is iris"): in the middle of
-    // talk, "Vision Rx" was "vision iris" for a moment and woke her (real voice, 2026-12-23).
-    if (w.kind === 'mid') return w.rest ? clearCommand(w.rest) : w.word === 'iris' && (final || tokens(w.before).length <= 2);
+    // With nothing after it yet and the text not final, only a sound or two may stand before it
+    // ("add iris", "it is iris"). In ordinary talk "Vision Rx" was "vision iris" for a moment, and
+    // "whatever iris" came up too (real voice, 2026-12-23).
+    if (w.kind === 'mid') return w.rest ? clearCommand(w.rest) : w.word === 'iris' && (final || tokens(w.before).join('').length <= 5);
     if (!w.rest) return !w.split;      // bare "eris" yes; bare "i wish" no
     return explicitCommand(w.rest);
   }

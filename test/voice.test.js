@@ -606,7 +606,8 @@ const tick = () => new Promise((r) => setImmediate(r));
     for (const t of ['blood screening kit marketed by', 'blood screening kit marketed by vision iris', 'blood screening kit marketed by vision rx private']) { e.hear(e.main(), t, false); e.advance(250); }
     e.hear(e.main(), 'land screening kit marketed by vision rx private limited'); await tick(); e.advance(3000); await tick();
     eq([e.wakes(), e.commands], [0, []], 'wakes, commands');
-    e.hear(e.main(), 'add iris', false); eq(e.wakes(), 1, '"add iris"');
+    e.hear(e.main(), 'whatever iris', false); eq(e.wakes(), 0, '"whatever iris"');
+    for (const t of ['add iris', 'it is iris', 'tire iris']) { const f = await both(); f.hear(f.main(), t, false); eq(f.wakes(), 1, t); }
   });
   await test('ordinary talk: the Hindi recognizer sends "Irish" as a result of its own -> no wake, nothing runs', async () => {
     const e = await both();
