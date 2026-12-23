@@ -321,8 +321,9 @@ const VoiceControl = (() => {
   // run on whichever hears them first; a song name waits up to EAR_WAIT_MS for the online words.
 
   function startEar() {
+    if (ear) return; // keeps its renew timer: clearing it on every restart of the main recognizer let one session run for minutes, until it went silent
     clearTimeout(earTimer);
-    if (ear || !enabled || !local || !flag('secondEar', true) || !mic || mic.readyState !== 'live') return;
+    if (!enabled || !local || !flag('secondEar', true) || !mic || mic.readyState !== 'live') return;
     const r = new Recognition();
     let wait = MIN_RESTART_MS;
     r.continuous = true;
@@ -385,7 +386,9 @@ const VoiceControl = (() => {
       const command = awake() ? stripWakeResidue(tidy(t)) : '';
       return { command, sure: !!command && clearCommand(command) }; // no "Iris" in it: only a clear command
     });
-    const hit = readings.find((r) => r.command && r.sure);
+    // A plain "iris" with "iris ai" as a lower reading is only "Iris" (replay, 2026-12-23).
+    const bare = readings[0].wake && !readings[0].command;
+    const hit = readings.find((r) => r.command && (bare ? clearCommand(r.command) : r.sure));
     if (!hit) {
       if (readings.some((r) => r.wake && !r.command)) enterListening();
       else if (awake()) dlog(`Online recognition heard "${texts.join(' / ').slice(0, 80)}", not a clear command`);
@@ -413,7 +416,7 @@ const VoiceControl = (() => {
 
   // The consonants say if two spellings are one sound: "case area" and "kesariya" are "ksr".
   function soundsAlike(a, b) {
-    const bones = (t) => tokens(t).join('').replace(/[aeiouyh]/g, '').replace(/[cq]/g, 'k').replace(/z/g, 's').replace(/(.)\1+/g, '$1');
+    const bones = (t) => tokens(t).join(' ').replace(/^play /, '').replace(/[aeiouyh ]/g, '').replace(/[cq]/g, 'k').replace(/z/g, 's').replace(/(.)\1+/g, '$1');
     const x = bones(a);
     const y = bones(b);
     return lev(x, y) <= Math.max(x.length, y.length) / 2;
@@ -428,7 +431,8 @@ const VoiceControl = (() => {
       const w = findWake(t);
       if (w) return acceptWake(w) ? w.rest : '';
       const words = stripWakeResidue(tidy(t));
-      return soundsAlike(words, heard) ? words : '';
+      if (!soundsAlike(words, heard)) return '';
+      return /^play /.test(heard) && !/^play /.test(words) ? `play ${words}` : words;
     }).filter(Boolean);
     return words.length ? words : null;
   }

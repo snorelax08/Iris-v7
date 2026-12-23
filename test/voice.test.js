@@ -581,6 +581,26 @@ const tick = () => new Promise((r) => setImmediate(r));
     eq(e.commands, ['next', 'pause'], 'commands');
     ok(e.main() && e.main().processLocally && e.ear(), 'one of the two stopped');
   });
+  await test('real voice: "इरिस" with "इरिस आई" as a lower reading is only "Iris"; "इरिस पॉज" there is pause', async () => {
+    const e = await both();
+    e.hear(e.main(), 'a iris', false); e.hear(e.ear(), ['इरिस', 'आई', 'इरिस आई']); await tick(); e.advance(1500);
+    eq(e.commands, [], 'early');
+    const f = await both();
+    f.hear(f.ear(), ['इरिस', 'इरिस पॉज']); await tick();
+    eq(f.commands, ['pause'], 'commands');
+  });
+  await test('real voice: "चन्ना मेरेया" online, "play chanda iris" on-device -> play channa mereya', async () => {
+    const e = await both();
+    e.hear(e.main(), 'iris', false); e.advance(300); e.hear(e.main(), 'iris play', false); e.advance(300);
+    e.hear(e.ear(), 'चन्ना मेरेया'); e.hear(e.main(), 'iris play chanda iris'); await tick(); e.advance(3000); await tick();
+    eq(e.commands, ['play channa mereya'], 'commands');
+  });
+  await test('the online session is renewed although the on-device one restarts all the time', async () => {
+    const e = await both();
+    const first = e.ear();
+    for (let i = 0; i < 6; i++) { e.main()._end(); e.advance(6000); await tick(); }
+    ok(e.ear() && e.ear() !== first, 'one session for 36 s');
+  });
   await test('real voice, second replay: "Iris" written as something else, or lost', async () => {
     for (const [device, hindi, want] of [
       ['rs pause pause', null, 'pause'],
