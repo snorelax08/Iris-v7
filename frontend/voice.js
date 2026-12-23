@@ -807,10 +807,11 @@ const VoiceControl = (() => {
     capTimer = null;
     if (!enabled || !pending || !pending.cmd || !recognition) return; // B4: never for a bare wake
     dlog('Closing the utterance (no pause detected)');
+    const p = pending;
     try { recognition.stop(); } catch (e) { /* ignore */ }
+    if (pending !== p) return; // the final text came at once
     // The on-device recognizer showed "pause" and then never sent a final (SEBAS, 2026-12-23):
     // run the words we have, on a new recognizer so that a late final can't run them twice.
-    const p = pending;
     const wait = local ? FINAL_MS : FINAL_ONLINE_MS;
     if (phase === 'listening') armWindow(wait + 500);
     settleTimer = setTimeout(() => {

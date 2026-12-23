@@ -421,6 +421,11 @@ const tick = () => new Promise((r) => setImmediate(r));
     g.say('a irish pub'); g.say('i saw a iris there'); await tick();
     eq(g.commands, [], 'talk');
   });
+  await test('the final text comes at once when the utterance is closed -> one command, no error later', async () => {
+    const e = makeEnv();
+    e.say('iris play believer', { noFinal: true }); e.advance(8000); await tick();
+    eq(e.commands, ['play believer'], 'commands');
+  });
   await test('"eres" is "Iris"', async () => {
     const e = makeEnv();
     e.say('eres pause'); await tick();
