@@ -16,8 +16,11 @@ const IrisHindi = (() => {
     'बाय': 'by', 'गाने': 'gaane', 'अगला': 'agla', 'अगले': 'agle', 'पिछला': 'pichla', 'पिछले': 'pichle',
     'आवाज': 'awaaz', 'अपना': 'apna', 'अपनी': 'apni', 'सिंह': 'singh'
   };
+  // Words it wrote for "Iris". voice.js takes "rs" as "Iris" only with a clear command after it.
+  ['आरएस', 'आईएस', 'वायरस', 'पाइरेट्स', 'एरीज'].forEach((w) => { WORDS[w] = 'rs'; });
+
   // "Pause" on its own came back as "कैसे", "कॉल", "कॉल्स" and "कॉज्ड" every time. Alone they are no command.
-  const LONE_PAUSE = /^(कैसे|कॉल|कॉल्स|कॉज्ड)$/;
+  const LONE_PAUSE = /^(इरिस |आइरिश |वायरस |आरएस |आईएस )?(कैसे|कॉल|कॉल्स|कॉज्ड|फॉल्स|पॉल)$/;
 
   const CONSONANTS = {
     'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'ङ': 'n', 'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh', 'ञ': 'n',
@@ -56,7 +59,8 @@ const IrisHindi = (() => {
 
   function toLatin(text) {
     const t = String(text || '').normalize('NFC').trim();
-    if (LONE_PAUSE.test(t)) return 'pause';
+    const pause = LONE_PAUSE.exec(t);
+    if (pause) return pause[1] ? `${word(pause[1].trim())} pause` : 'pause';
     return t.replace(/[\u0900-\u0963\u0966-\u097f]+/g, word).replace(/[।॥]/g, ' ').trim();
   }
 

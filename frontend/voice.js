@@ -51,6 +51,8 @@ const VoiceControl = (() => {
   const FUZZY_STOP = new Set(['kris', 'cris', 'chris', 'tris', 'pris', 'bris', 'trish', 'idris', 'isis', 'ibis', 'irks', 'iron', 'aries', 'ares']);
   const FUZZY_JOINED = new Set(['ayris', 'airis', 'ayeris', 'eyris', 'aeris', 'eres']);
   const FUZZY_SPLIT = [['i', 'wish'], ['eye', 'ris'], ['i', 'ris'], ['ai', 'ris'], ['aye', 'ris']];
+  // Heard for "Iris" in the user's recordings (2026-12-23), but too common to wake without a command.
+  const FUZZY_WITH_COMMAND = new Set(['rs', 'paris']);
   const LEAD_FILLER = new Set(['hey', 'hi', 'ok', 'okay', 'oh', 'yo', 'hello', 'so', 'and']);
 
   // What the on-device recognizer is told to expect.
@@ -115,6 +117,7 @@ const VoiceControl = (() => {
   let earLastAt = 0;
   let held = null;              // a song request waiting for the online recognizer
   let localUtt = { idx: -1, at: 0 }; // the utterance the main recognizer is in, and when it began
+  let wokeAt = 0;               // when the command window last opened
   let commandAt = -1e9;         // when a command last ran
   let earCommandAt = -1e9;      // when one last ran on the online recognizer's word
   let restartFails = 0;         // start() refusals in a row
@@ -426,10 +429,10 @@ const VoiceControl = (() => {
   // Fixed commands run at once. A song name waits for the online recognizer's spelling.
   function runCommand(command, transcript, alternatives) {
     clearHeld();
-    const twice = /^(.+?)(?: \1)+$/.exec(command); // "pause pause"
-    if (twice && isControl(twice[1])) command = twice[1];
+    if (isControl(once(command))) command = once(command);
     if (!ear || isControl(command)) { dispatchCommand(command, transcript, alternatives); return; }
-    held = { command, transcript, alternatives, at: localUtt.at };
+    // The Hindi words may have come well before the on-device ones: any since "Iris" count.
+    held = { command, transcript, alternatives, at: phase === 'listening' ? Math.min(localUtt.at, wokeAt) : localUtt.at };
     if (earUtt && earUtt.final && earWords(held.at, held.command)) { releaseHeld(); return; }
     if (phase === 'listening') armWindow(EAR_WAIT_MS + 500);
     held.timer = setTimeout(releaseHeld, EAR_WAIT_MS);
@@ -615,12 +618,15 @@ const VoiceControl = (() => {
 
   const allFiller = (toks) => toks.every((t) => LEAD_FILLER.has(t));
 
+  // "pause pause" -> "pause". The on-device recognizer often writes a word twice.
+  const once = (text) => { const m = /^(.+?)(?: \1)+$/.exec(text); return m ? m[1] : text; };
+
   // A real command, not just words: "play x", "pause", "volume up" — but not an implicit
   // song guess like "you were here". Used to keep fuzzy wakes from firing on chatter.
   function explicitCommand(text) {
     try {
       if (!window.AkonIntent) return false;
-      const i = window.AkonIntent.extractIntent(text);
+      const i = window.AkonIntent.extractIntent(once(text));
       return !!i && i.type !== 'unknown' && !(i.type === 'play_song' && i.implicit);
     } catch (e) {
       return false;
@@ -675,6 +681,7 @@ const VoiceControl = (() => {
       if (!allFiller(tk.slice(0, p))) break;
       const pair = FUZZY_SPLIT.find(([a, b]) => tk[p] === a && tk[p + 1] === b);
       if (pair) return { kind: 'fuzzy', split: true, before: tk.slice(0, p).join(' '), rest: collapseLeadingWake(tk.slice(p + 2).join(' ')) };
+      if (FUZZY_WITH_COMMAND.has(tk[p])) return { kind: 'fuzzy', split: true, before: tk.slice(0, p).join(' '), rest: collapseLeadingWake(tk.slice(p + 1).join(' ')) };
       if (fuzzyToken(tk[p])) return { kind: 'fuzzy', split: false, before: tk.slice(0, p).join(' '), rest: collapseLeadingWake(tk.slice(p + 1).join(' ')) };
     }
     return null;
@@ -736,7 +743,8 @@ const VoiceControl = (() => {
     const tk = tokens(text);
     for (let n = 1; n <= Math.min(2, tk.length - 1); n++) {
       const joined = tk.slice(0, n).join('');
-      if (Math.min(lev(joined, 'iris'), lev(joined, 'irish')) > 2) continue;
+      // "अरे प्ले तुम ही हो": the Hindi recognizer's "arre" was "Iris" too.
+      if (Math.min(lev(joined, 'iris'), lev(joined, 'irish')) > 2 && joined !== 'are') continue;
       const rest = tk.slice(n).join(' ');
       if (explicitCommand(rest)) return rest;
     }
@@ -784,6 +792,7 @@ const VoiceControl = (() => {
     windowUntil = 0;
     armWindow(WINDOW_MS);
     if (phase !== 'listening') {
+      wokeAt = Date.now();
       setPhase('listening', extra);
       // UI-only side effect (wake cue). Never affects command handling.
       emit('akon:wake', extra);
@@ -933,6 +942,7 @@ const VoiceControl = (() => {
       wakeIdx = -1;
       transcript = transcripts[0];
       command = recoverDropped(transcript, lastInterimCmd);
+      if (!command && !wakeFuzzy && clearCommand(transcript)) command = transcript; // "gana rupo"
       // Chrome's other readings may still have the command ("all / paul / pause").
       if (!command && !wakeFuzzy) command = transcripts.slice(1).find((t) => explicitCommand(t)) || null;
       if (!command) {

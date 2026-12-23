@@ -560,6 +560,43 @@ const tick = () => new Promise((r) => setImmediate(r));
       eq(meant, 'pause', device);
     }
   });
+  await test('real voice, second replay: "Iris" written as something else, or lost', async () => {
+    for (const [device, hindi, want] of [
+      ['rs pause pause', null, 'pause'],
+      [null, 'आईएस पोज', 'pause'],
+      [null, 'वायरस कैसे', 'pause'],
+      [null, 'इरिस कॉल्स', 'pause'],
+      [null, 'पाइरेट्स प्ले चन्ना मेरेया', 'play channa mereya'],
+      [null, 'वायरस प्ले चन्ना मेरेया', 'play channa mereya'],
+      ['ires play tu mío', 'अरे प्ले तुम ही हो', 'play tum hi ho']
+    ]) {
+      const e = await both();
+      if (device) e.hear(e.main(), device); if (hindi) e.hear(e.ear(), hindi);
+      await tick(); e.advance(3000); await tick();
+      eq(e.commands, [want], `${device} | ${hindi}`);
+    }
+  });
+  await test('real voice: "iris gana" while speaking, "gana rupo" in the final -> pause', async () => {
+    for (const final of ['gana rupo', 'donna roku']) {
+      const e = await both();
+      e.hear(e.main(), 'iris', false); e.advance(300); e.hear(e.main(), 'iris ghana', false); e.advance(300);
+      e.hear(e.main(), final); await tick(); e.advance(3000); await tick();
+      eq(e.commands.map(e.meant), ['pause'], final);
+    }
+  });
+  await test('real voice: Hindi "केसरिया" is done long before the on-device "click iris area" -> kesariya', async () => {
+    const e = await both();
+    e.hear(e.main(), 'add iris', false); e.hear(e.main(), 'iris'); e.advance(300);
+    e.hear(e.ear(), 'केसरिया'); e.advance(2500);
+    e.hear(e.main(), 'click is area'); await tick(); e.advance(3000); await tick();
+    eq(e.commands, ['kesariya'], 'commands');
+  });
+  await test('"virus", "Paris" and "RS" without a clear command do not wake', async () => {
+    const e = await both();
+    for (const t of ['वायरस', 'वायरस से बचो', 'आरएस']) { e.hear(e.ear(), t); await tick(); e.advance(2500); await tick(); }
+    for (const t of ['paris', 'paris is lovely', 'rs five hundred']) { e.hear(e.main(), t); await tick(); e.advance(2500); await tick(); }
+    eq([e.commands, e.wakes()], [[], 0], 'commands, wakes');
+  });
   await test('ordinary Hindi talk runs nothing', async () => {
     const e = await both();
     for (const t of ['कैसे', 'कैसे हो यार', 'गाना रोको', 'नेक्स्ट', 'वो गाना कॉल पर सुना था']) { e.hear(e.ear(), t); await tick(); e.advance(3000); await tick(); }
